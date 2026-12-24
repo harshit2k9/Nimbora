@@ -1,0 +1,87 @@
+{
+  "horizon_h": 24,
+  "station_id": "site_301",
+  "ts": "2026-04-17 22:00:00",
+  "observed_target": 500.0,
+  "base_value": 121.646,
+  "sum_shap": 161.612,
+  "top_positive": [
+    {
+      "feature": "aqi_lag_1",
+      "label": "AQI 1 hour before origin",
+      "value": 296.0,
+      "shap": 52.211
+    },
+    {
+      "feature": "aqi_roll_mean_72",
+      "label": "Mean AQI over the last 72 hours",
+      "value": 301.764,
+      "shap": 33.488
+    },
+    {
+      "feature": "aqi_roll_mean_6",
+      "label": "Mean AQI over the last 6 hours",
+      "value": 289.5,
+      "shap": 20.417
+    },
+    {
+      "feature": "aqi_lag_2",
+      "label": "AQI 2 hours before origin",
+      "value": 291.0,
+      "shap": 17.469
+    },
+    {
+      "feature": "latitude",
+      "label": "Station latitude",
+      "value": 28.648,
+      "shap": 9.655
+    },
+    {
+      "feature": "pm10_roll_mean_24",
+      "label": "Mean PM10 over the last 24 hours",
+      "value": 455.421,
+      "shap": 7.419
+    }
+  ],
+  "top_negative": [
+    {
+      "feature": "pm25_cur",
+      "label": "Latest PM2.5 (ug/m3)",
+      "value": 82.0,
+      "shap": -0.001
+    },
+    {
+      "feature": "pm25_obs_frac_24",
+      "label": "Fraction of observed PM2.5 hours in the last 24 hours",
+      "value": 1.0,
+      "shap": -0.007
+    },
+    {
+      "feature": "pm10_lag_24",
+      "label": "PM10 24 hours before origin",
+      "value": 166.0,
+      "shap": -0.012
+    },
+    {
+      "feature": "wd_cos",
+      "label": "Wind direction (cosine component)",
+      "value": -0.706,
+      "shap": -0.017
+    },
+    {
+      "feature": "aqi_age_h",
+      "label": "Hours since the last observed AQI",
+      "value": 0.0,
+      "shap": -0.019
+    },
+    {
+      "feature": "wd_sin",
+      "label": "Wind direction (sine component)",
+      "value": 0.709,
+      "shap": -0.021
+    }
+  ],
+  "note": "SHAP values describe model behaviour (association), not physical causation.",
+  "model_rounds_used_in_explainer": 172,
+  "best_iteration": 141
+}

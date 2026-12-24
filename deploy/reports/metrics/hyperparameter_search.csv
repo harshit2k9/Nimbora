@@ -1,0 +1,4 @@
+config,max_depth,learning_rate,min_child_weight,subsample,colsample_bytree,val_mae,val_rmse,best_iteration,fit_seconds
+A,6,0.06,20,0.8,0.8,7.2326,13.2489,599,94.2
+B,8,0.05,30,0.8,0.7,7.1558,13.158,598,120.6
+C,7,0.06,40,0.7,0.7,7.1903,13.1991,595,86.2
