@@ -49,53 +49,50 @@ python scripts/build_app_bundle.py
 
 The script recreates `deploy/` from scratch. Run from the repository root.
 
-## Option 1: Hugging Face Spaces (recommended, free)
+## Option 1: Streamlit Community Cloud (recommended, free)
 
-1. Create a free account at https://huggingface.co and open **New Space**.
-2. Name it (for example `nimbora`), choose **SDK: Streamlit**, hardware **CPU basic (free)**,
-   visibility **Public**, and create it.
-3. Upload the **contents of `deploy/`** to the Space repository (not the `deploy` folder itself).
-   Either drag and drop the files in the Space's **Files** tab, or push with Git:
+The repository is ready for this option. The `deploy/` bundle (94 files, about 299 MB) is on the
+branch `freebuff/42b1247dd6db0667e7997620` and in PR #1. Every file is under 50 MB, so Git LFS is
+not needed. No secrets are needed.
 
-   ```bash
-   cd deploy
-   git init
-   git lfs install
-   git add .
-   git commit -m "Deploy Nimbora app bundle"
-   git remote add space https://huggingface.co/spaces/<your-username>/nimbora
-   git push space main
-   ```
-
-   `deploy/README.md` already has the Space metadata header (`sdk: streamlit`,
-   `app_file: app/streamlit_app.py`). Spaces use `deploy/requirements.txt` (runtime packages only).
-4. The Space builds and starts by itself. The public URL has the form
-   `https://<your-username>-nimbora.hf.space`.
-
-Notes:
-- Free CPU Spaces sleep after a period without visits and wake on the next visit (start-up takes
-  about 30-60 seconds).
-- Memory use is about 1-1.5 GB while loading data; the free CPU tier provides 16 GB and 2 vCPUs.
-- `deploy/config/config.yaml` finds paths relative to the bundle folder, so no environment
-  variables are needed.
-
-## Option 2: Streamlit Community Cloud (free)
-
-The `deploy/` bundle is committed in this repository and every file is under 50 MB. After the
-branch with the bundle is merged into `main`:
-
-1. Sign in at https://share.streamlit.io with GitHub.
-2. Choose **Create app** and select repository `harshit2k9/Nimbora`, branch `main`.
-3. Set **Main file path** to `deploy/app/streamlit_app.py`.
-4. Python version: 3.12. Requirements come from the repository root `requirements.txt`, which
-   includes all runtime packages (pandas, numpy, pyarrow, polars, scikit-learn, xgboost, shap,
-   plotly, streamlit, PyYAML).
-5. Click **Deploy**. The app URL has the form `https://<app-name>.streamlit.app`.
+1. Merge PR #1 into `main` on GitHub: open https://github.com/harshit2k9/Nimbora/pull/1, click
+   **Merge pull request**, then **Confirm merge**. The bundle must be on `main` for the steps below.
+2. Sign in at https://share.streamlit.io with your GitHub account (`harshit2k9`).
+3. Click **Create app** and choose **Deploy a public app from GitHub** (the button may say
+   **Yup, I have an app**).
+4. Fill in the fields:
+   - Repository: `harshit2k9/Nimbora`
+   - Branch: `main`
+   - Main file path: `deploy/app/streamlit_app.py`
+5. Open **Advanced settings** and pick Python version **3.12** (the version used for testing).
+6. Click **Deploy**. The first build takes a few minutes: Cloud installs the packages from the
+   root `requirements.txt`, which includes all runtime packages (pandas, numpy, pyarrow, polars,
+   scikit-learn, xgboost, shap, plotly, streamlit, PyYAML).
+7. Wait for the overview page to load. The URL has the form
+   `https://<app-name>.streamlit.app`. You can change the subdomain in the app settings.
 
 Notes:
-- Community Cloud apps sleep after idle time and wake on visit.
-- Free apps have about 1 GB RAM. The slim bundle fits; the first page load takes 10-30 seconds.
-- No secrets are needed.
+- Free limits from Streamlit's docs: about 690 MB to 2.7 GB RAM and up to 2 CPU cores. In local
+  testing the bundle used about 1.1 GB RAM after all 8 pages were opened. That fits, but if the
+  app shows a resource-limit message, reboot it from the Streamlit Cloud dashboard.
+- Apps go to sleep after 12 hours without visits. A visitor wakes the app with one click.
+- The app finds files relative to `deploy/` and does not depend on the working folder. It was
+  tested in a browser from the repo root with main file `deploy/app/streamlit_app.py`: all 8 pages
+  loaded with no errors.
+- Streamlit Cloud can also deploy a separate repository that contains only the contents of
+  `deploy/`. In that case the main file is `app/streamlit_app.py`.
+
+## Option 2: Hugging Face Spaces (not free for Streamlit now)
+
+Hugging Face deprecated its built-in Streamlit SDK on 30 April 2025. Streamlit apps on Hugging
+Face now run as Docker Spaces, and a new Docker Space on the free CPU tier needs a paid PRO plan
+(about $9 per month). So this is no longer a free option. `deploy/README.md` no longer has Hugging
+Face Space metadata.
+
+## Other hosts
+
+Freebuff Sites hosts static sites and JavaScript/WASM workers only. It cannot run a Python server
+such as Streamlit, so this slim bundle cannot run there as-is.
 
 ## Run the bundle locally
 
@@ -117,6 +114,12 @@ not need these flags.
 - Built with `python scripts/build_app_bundle.py`: 94 files, 298.8 MB, largest file 43.4 MB.
 - Installed `deploy/requirements.txt` in a fresh virtual environment (no editable package) and
   started the app from `deploy/`. All 8 pages loaded in a browser with no errors.
+- Started the app from the repository root with main file `deploy/app/streamlit_app.py` (the same
+  setup as Streamlit Cloud, Python 3.12). All 8 pages loaded in a browser with no errors; memory
+  was about 1.1 GB after all pages were opened.
+- Browser controls checked: past timestamp slider, PM2.5 toggle, forecast horizon, Safer Time
+  Planner window duration and interval-width limit, Model Performance selectors and tabs.
+- Forecast intervals are clipped to valid ranges (PM2.5 >= 0, AQI 0-500).
 - Past-origin forecast (2026-11-28 12:00) returned a full 62-feature row and a 5-horizon AQI
   trajectory; PM2.5 forecast at +6 h also returned values with intervals.
-- Main repository tests: 22 passed.
+- Main repository tests: 22 passed (prediction tests 3 passed after the interval fix).

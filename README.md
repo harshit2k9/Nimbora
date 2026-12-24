@@ -61,8 +61,9 @@ Recommended window size is a desktop browser (the map and charts use full width)
 
 The folder `deploy/` is a self-contained bundle for free hosting: app code, runtime `nimbora` package, saved XGBoost models, compact app tables, last-9-day feature rows (no 1.2 GB `features.parquet` needed) and yearly slim history files. It has 94 files and about 299 MB; the largest file is 43 MB.
 
-- **Hugging Face Spaces:** create a Streamlit Space and upload the contents of `deploy/`.
-- **Streamlit Community Cloud:** deploy `main` with main file `deploy/app/streamlit_app.py`.
+- **Streamlit Community Cloud (free):** merge PR #1, then create an app from `harshit2k9/Nimbora`, branch `main`, main file `deploy/app/streamlit_app.py` (Python 3.12).
+- **Freebuff Sites** cannot run this bundle: it hosts static files and JavaScript/WASM only, not a Python server.
+- **Hugging Face Spaces** is not free for Streamlit now: new Streamlit Spaces run as Docker Spaces and need a paid PRO plan.
 
 Full steps, bundle contents and the rebuild command (`python scripts/build_app_bundle.py`) are in [docs/deployment.md](docs/deployment.md).
 
