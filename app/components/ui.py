@@ -173,8 +173,8 @@ _LOCATION_COMPONENT = components.declare_component(
 def _use_location_control(stations_df: pd.DataFrame, key: str) -> pd.Series | None:
     """Render the browser location button; return the nearest station when new coordinates arrive."""
     value = _LOCATION_COMPONENT(
-        key=f"geo_{key}", label="📍 Use my location",
-        hint="Allow location access to choose the nearest monitoring centre.", default=None,
+        label="📍 Use my location",
+        hint="Allow location access to choose the nearest monitoring centre.",
     )
     if not isinstance(value, dict) or value.get("lat") is None or value.get("lon") is None:
         return None
