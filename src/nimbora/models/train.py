@@ -4,10 +4,11 @@ Experiments
 -----------
 * temporal   : chronological split (train 2023-2024, val 2025, test 2026) on all stations;
                baselines (persistence, seasonal naive, climatology), Linear Regression,
-               Random Forest, XGBoost point + CQR quantile models.
+               Random Forest, XGBoost point models and a 90% prediction error range
+               from validation errors.
 * geographic : unseen-station and unseen-city holdouts, tested on 2026.
 * ablation   : feature-group ablations at horizons 6 and 24.
-* pm25       : PM2.5 concentration forecasting (XGBoost + split conformal).
+* pm25       : PM2.5 concentration forecasting (XGBoost + 90% error range).
 * robustness : artificial masking of origin AQI history at 0/25/50/75%.
 """
 from __future__ import annotations
@@ -29,7 +30,7 @@ from sklearn.preprocessing import StandardScaler
 
 from nimbora.features.build_features import FEATURE_COLUMNS, FEATURE_GROUPS, build_station_features
 from nimbora.models.evaluate import (
-    conformal_quantile, diebold_mariano, interval_metrics, regression_metrics,
+    diebold_mariano, error_band_quantile, interval_metrics, regression_metrics,
     stratified_error_analysis,
 )
 from nimbora.utils.aqi import aqi_category_array
@@ -101,27 +102,14 @@ def _systematic_subsample(n: int, max_rows: int) -> np.ndarray:
     return np.unique(idx)
 
 
-def fit_xgb(X_tr, y_tr, X_val, y_val, params: dict, n_estimators: int = 900,
-            quantile: float | None = None, fixed_rounds: int = 0):
+def fit_xgb(X_tr, y_tr, X_val, y_val, params: dict, n_estimators: int = 900):
     """Fit an XGBoost regressor with early stopping on the validation subsample."""
     kw = dict(XGB_BASE)
     kw.update({k: params[k] for k in ["max_depth", "learning_rate", "min_child_weight", "subsample", "colsample_bytree", "reg_lambda"] if k in params})
-    if fixed_rounds:
-        kw.pop("early_stopping_rounds", None)
-        kw.update(n_estimators=fixed_rounds)
-    else:
-        kw.update(n_estimators=n_estimators)
-    if quantile is not None:
-        kw.update(objective="reg:quantileerror", quantile_alpha=quantile)
-    else:
-        kw.update(objective="reg:squarederror", eval_metric="mae")
+    kw.update(n_estimators=n_estimators, objective="reg:squarederror", eval_metric="mae")
     model = xgb.XGBRegressor(**kw)
-    fit_kw = {}
-    if not fixed_rounds:
-        fit_kw["eval_set"] = [(X_val, y_val)]
-        fit_kw["verbose"] = False
-    model.fit(X_tr, y_tr, **fit_kw)
-    best_iter = int(getattr(model, "best_iteration", fixed_rounds - 1 if fixed_rounds else n_estimators - 1))
+    model.fit(X_tr, y_tr, eval_set=[(X_val, y_val)], verbose=False)
+    best_iter = int(getattr(model, "best_iteration", n_estimators - 1))
     return model, best_iter
 
 
@@ -262,18 +250,6 @@ def run_temporal(cfg: dict | None = None, horizons: list[int] | None = None, for
         xgb_model.save_model(str(models_dir / f"xgb_h{h}.json"))
         log.info("XGB point trained: best_iteration=%d (%.0fs)", best_iter, time.time() - t0)
 
-        # Quantile models (fixed rounds, bounded subsample) for CQR
-        idx_q = _systematic_subsample(len(Xtr), 250000)
-        q_rounds = int(min(best_iter + 1, 200))
-        q_params = dict(xgb_params); q_params["learning_rate"] = 0.08
-        qlo_model, q_lo_iter = fit_xgb(Xtr[idx_q], ytr[idx_q], Xes[:1], yes[:1], q_params,
-                                       quantile=0.05, fixed_rounds=q_rounds)
-        qhi_model, q_hi_iter = fit_xgb(Xtr[idx_q], ytr[idx_q], Xes[:1], yes[:1], q_params,
-                                       quantile=0.95, fixed_rounds=q_rounds)
-        qlo_model.save_model(str(models_dir / f"xgb_qlo_h{h}.json"))
-        qhi_model.save_model(str(models_dir / f"xgb_qhi_h{h}.json"))
-        log.info("Quantile models trained (%d rounds, %.0fs)", q_rounds, time.time() - t0)
-
         # Random Forest (systematic subsample)
         idx_rf = _systematic_subsample(len(Xtr), int(cfg["training"]["rf_train_rows"]))
         rf_params = cfg["training"]["rf"]
@@ -296,7 +272,7 @@ def run_temporal(cfg: dict | None = None, horizons: list[int] | None = None, for
         log.info("Linear Regression trained (%.0fs)", time.time() - t0)
         del Xtr, ytr, tr, va_es, Xes, yes
 
-        # ---- validation: conformal calibration + model selection check --------------
+        # ---- validation: 90% error band + model selection check ---------------------
         va = load_split(cfg, "aqi", h, "val", stride=int(cfg["training"]["val_origin_stride"]))
         Xva, yva = _to_xy(va, FEATURE_COLUMNS, target_col)
         tr_clim = load_split(cfg, "aqi", h, "train", stride=8)
@@ -311,16 +287,12 @@ def run_temporal(cfg: dict | None = None, horizons: list[int] | None = None, for
             "random_forest": rf.predict(Xva).astype(np.float32),
             "xgboost": predict_xgb(xgb_model, Xva, best_iter),
         }
-        q_lo_val = predict_xgb(qlo_model, Xva, q_lo_iter)
-        q_hi_val = predict_xgb(qhi_model, Xva, q_hi_iter)
-        scores = np.maximum(q_lo_val - yva, yva - q_hi_val)
-        Q_cqr = conformal_quantile(scores, alpha)
         abs_res = np.abs(yva - p_val["xgboost"])
-        Q_split = conformal_quantile(abs_res, alpha)
+        Q_err = error_band_quantile(abs_res, alpha)
         val_metrics = [dict(target="aqi", horizon=h, model=m, split="val", **regression_metrics(yva, p)) for m, p in p_val.items()]
         val_mae_map = {m: regression_metrics(yva, p) for m, p in p_val.items()}
         log.info("Val MAE h=%d: %s", h, {m: round(v["mae"], 2) for m, v in val_mae_map.items()})
-        del Xva, yva, va, p_val, q_lo_val, q_hi_val
+        del Xva, yva, va, p_val
 
         # ---- test evaluation --------------------------------------------------------
         te = load_split(cfg, "aqi", h, "test", stride=int(cfg["training"]["test_origin_stride"]),
@@ -336,17 +308,12 @@ def run_temporal(cfg: dict | None = None, horizons: list[int] | None = None, for
             "random_forest": rf.predict(Xte).astype(np.float32),
             "xgboost": predict_xgb(xgb_model, Xte, best_iter),
         }
-        q_lo_te = predict_xgb(qlo_model, Xte, q_lo_iter)
-        q_hi_te = predict_xgb(qhi_model, Xte, q_hi_iter)
-        lo_cqr, hi_cqr = q_lo_te - Q_cqr, q_hi_te + Q_cqr
-        lo_split, hi_split = p_test["xgboost"] - Q_split, p_test["xgboost"] + Q_split
+        lo_band, hi_band = p_test["xgboost"] - Q_err, p_test["xgboost"] + Q_err
 
         test_metrics = [dict(target="aqi", horizon=h, model=m, split="test", **regression_metrics(yte, p)) for m, p in p_test.items()]
-        # interval metrics
-        int_metrics = []
-        for name, lo, hi in [("cqr", lo_cqr, hi_cqr), ("split_conformal", lo_split, hi_split)]:
-            mm = interval_metrics(yte, lo, hi, alpha)
-            int_metrics.append({"target": "aqi", "horizon": h, "method": name, **mm})
+        # interval metrics (90% error range from validation absolute errors)
+        mm = interval_metrics(yte, lo_band, hi_band, alpha)
+        int_metrics = [{"target": "aqi", "horizon": h, "method": "error_range", **mm}]
 
         # Diebold-Mariano comparisons on the test set
         dm_rows = []
@@ -382,7 +349,7 @@ def run_temporal(cfg: dict | None = None, horizons: list[int] | None = None, for
                 pl.Series("y", yte), pl.Series("pred", p_test["xgboost"]),
                 pl.Series("pred_rf", p_test["random_forest"]), pl.Series("pred_lr", p_test["linear_regression"]),
                 pl.Series("persist", p_test["persistence"]),
-                pl.Series("lo", lo_cqr), pl.Series("hi", hi_cqr),
+                pl.Series("lo", lo_band), pl.Series("hi", hi_band),
             )
             pd.gather_every(2).write_parquet(eval_dir / f"test_predictions_h{h}.parquet")
 
@@ -425,8 +392,7 @@ def run_temporal(cfg: dict | None = None, horizons: list[int] | None = None, for
             "rf_params": cfg["training"]["rf"],
             "n_train_rows": n_train,
             "n_test_rows": int(len(yte)),
-            "conformal": {"alpha": alpha, "cqr_q": Q_cqr, "best_iteration_q": q_lo_iter, "q_rounds": q_rounds},
-            "split_q": Q_split,
+            "error_q90": Q_err,
             "val_metrics": {m: v for m, v in val_mae_map.items()},
             "train_seconds": round(time.time() - t0, 1),
             "trained_utc": datetime.utcnow().isoformat(),
@@ -517,10 +483,10 @@ def run_geographic(cfg: dict | None = None, force: bool = False) -> dict:
             model.save_model(str(models_dir / f"xgb_h{h}.json"))
             del Xtr, ytr, tr, va, Xva, yva
 
-            # calibration on seen-station validation (2025) for split conformal intervals
+            # error band from seen-station validation (2025) absolute errors
             va2 = load_split(cfg, "aqi", h, "val", stride=8, station_ids=seen_ids)
             Xc, yc = _to_xy(va2, FEATURE_COLUMNS, target_col)
-            Q_split = conformal_quantile(np.abs(yc - predict_xgb(model, Xc, bi)), alpha)
+            Q_err = error_band_quantile(np.abs(yc - predict_xgb(model, Xc, bi)), alpha)
             del va2, Xc, yc
 
             # test on 2026 rows of held-out stations only
@@ -533,14 +499,14 @@ def run_geographic(cfg: dict | None = None, force: bool = False) -> dict:
             for m, p in preds.items():
                 rows.append({"setting": setting, "target": "aqi", "horizon": h, "model": m, "split": "test",
                              **regression_metrics(yte, p)})
-            im = interval_metrics(yte, pred - Q_split, pred + Q_split, alpha)
-            int_rows.append({"setting": setting, "horizon": h, "method": "split_conformal", **im})
+            im = interval_metrics(yte, pred - Q_err, pred + Q_err, alpha)
+            int_rows.append({"setting": setting, "horizon": h, "method": "error_range", **im})
             for b in ["persistence", "climatology", "seasonal_naive"]:
                 dm = diebold_mariano(yte, pred, base[b], loss="absolute", h=h)
                 dm_rows.append({"setting": setting, "horizon": h, "model_a": "xgboost", "model_b": b, "loss": "absolute", **dm})
             log.info("%s h=%d test MAE: %s; coverage %.3f", setting, h,
                      {m: round(regression_metrics(yte, p)["mae"], 2) for m, p in preds.items()}, im["coverage"])
-            meta_obj["horizons"][str(h)] = {"best_iteration": bi, "split_q": Q_split,
+            meta_obj["horizons"][str(h)] = {"best_iteration": bi, "error_q90": Q_err,
                                             "n_train_rows": n_train_g, "n_test_rows": int(len(yte)),
                                             "trained_utc": datetime.utcnow().isoformat()}
             _save_json(meta_path, meta_obj)
@@ -608,7 +574,7 @@ def run_ablation(cfg: dict | None = None, force: bool = False) -> dict:
 
 
 # ---------------------------------------------------------------------------------
-# PM2.5 concentration forecasting (XGBoost + split conformal)
+# PM2.5 concentration forecasting (XGBoost + 90% error range)
 # ---------------------------------------------------------------------------------
 def run_pm25(cfg: dict | None = None, force: bool = False) -> dict:
     cfg = cfg or load_config()
@@ -618,7 +584,7 @@ def run_pm25(cfg: dict | None = None, force: bool = False) -> dict:
     meta_path = models_dir / "metadata.json"
     meta_obj = json.loads(meta_path.read_text()) if meta_path.exists() else {
         "target": "pm25", "experiment": "temporal", "features": FEATURE_COLUMNS, "horizons": {},
-        "unit": "ug/m3", "note": "PM2.5 concentration forecasting uses XGBoost with split-conformal symmetric intervals."
+        "unit": "ug/m3", "note": "PM2.5 concentration forecasting uses XGBoost with a 90% error range from validation errors."
     }
     alpha = float(cfg["training"]["uncertainty"]["alpha"])
     tuning_file = metrics_dir / "hyperparameter_search.csv"
@@ -642,7 +608,7 @@ def run_pm25(cfg: dict | None = None, force: bool = False) -> dict:
         model, bi = fit_xgb(Xtr, ytr, Xva[idx_es], yva[idx_es], params, n_estimators=450)
         model.save_model(str(models_dir / f"xgb_h{h}.json"))
         pred_va = predict_xgb(model, Xva, bi)
-        Q_split = conformal_quantile(np.abs(yva - pred_va), alpha)
+        Q_err = error_band_quantile(np.abs(yva - pred_va), alpha)
         del Xtr, ytr, tr, va, Xva, yva
         te = load_split(cfg, "pm25", h, "test", stride=2)
         Xte, yte = _to_xy(te, FEATURE_COLUMNS, target_col)
@@ -651,11 +617,11 @@ def run_pm25(cfg: dict | None = None, force: bool = False) -> dict:
         base = np.where(np.isfinite(base), base, np.nan)
         rows.append({"target": "pm25", "horizon": h, "model": "xgboost", "split": "test", **regression_metrics(yte, pred)})
         rows.append({"target": "pm25", "horizon": h, "model": "persistence", "split": "test", **regression_metrics(yte, base)})
-        im = interval_metrics(yte, pred - Q_split, pred + Q_split, alpha)
-        int_rows.append({"target": "pm25", "horizon": h, "method": "split_conformal", **im})
+        im = interval_metrics(yte, pred - Q_err, pred + Q_err, alpha)
+        int_rows.append({"target": "pm25", "horizon": h, "method": "error_range", **im})
         log.info("PM2.5 h=%d test MAE %.2f (persistence %.2f), coverage %.3f (%.0fs)", h,
                  rows[-2]["mae"], rows[-1]["mae"], im["coverage"], time.time() - t0)
-        meta_obj["horizons"][str(h)] = {"best_iteration": bi, "split_q": Q_split,
+        meta_obj["horizons"][str(h)] = {"best_iteration": bi, "error_q90": Q_err,
                                         "trained_utc": datetime.utcnow().isoformat(), "unit": "ug/m3"}
         _save_json(meta_path, meta_obj)
     for name, rws, keys in [("pm25_metrics.csv", rows, ["target", "horizon", "model", "split"]),

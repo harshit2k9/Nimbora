@@ -31,8 +31,6 @@ class NimboraForecaster:
         self.metadata = json.loads(meta_path.read_text(encoding="utf-8"))
         self.features: list[str] = self.metadata["features"]
         self.models: dict[int, xgb.XGBRegressor] = {}
-        self.qlo: dict[int, xgb.XGBRegressor] = {}
-        self.qhi: dict[int, xgb.XGBRegressor] = {}
         self.info: dict[int, dict] = {}
         for h_str, info in self.metadata["horizons"].items():
             h = int(h_str)
@@ -40,11 +38,6 @@ class NimboraForecaster:
             m.load_model(str(self.base_dir / f"xgb_h{h}.json"))
             self.models[h] = m
             self.info[h] = info
-            qlo_path = self.base_dir / f"xgb_qlo_h{h}.json"
-            qhi_path = self.base_dir / f"xgb_qhi_h{h}.json"
-            if qlo_path.exists() and qhi_path.exists():
-                a = xgb.XGBRegressor(); a.load_model(str(qlo_path)); self.qlo[h] = a
-                b = xgb.XGBRegressor(); b.load_model(str(qhi_path)); self.qhi[h] = b
         self.horizons = sorted(self.models)
 
     def _predict(self, model: xgb.XGBRegressor, X: np.ndarray, best_iteration: int | None) -> np.ndarray:
@@ -60,7 +53,7 @@ class NimboraForecaster:
             info = self.info[h]
             pred = self._predict(self.models[h], X, info.get("best_iteration"))
             # 90% error band: plus/minus the 90th percentile of absolute validation errors (2025).
-            Q = info.get("split_q")
+            Q = info.get("error_q90")
             if Q is None:
                 lo = np.full_like(pred, np.nan); hi = np.full_like(pred, np.nan)
             else:

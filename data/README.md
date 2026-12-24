@@ -20,13 +20,13 @@ If the raw files are missing, run `python -m nimbora.cli acquire`; the downloade
 | `data/raw/stations.csv` | 350 rows | Selected stations with per-year coverage (`cov2023`…`covall`) and coordinates (335 with coordinates) |
 | `data/interim/hourly_panel.parquet` | 350 × 34,320 = 12,012,000 rows | Complete hourly IST grid with observed values only (no imputation) |
 | `data/processed/features.parquet` | 12,012,000 rows | 62 causal features, targets `y_aqi_h*` / `y_pm25_h*`, snapshot helpers (`aqi_last_obs`, `aqi_sn_h*`) and helper keys |
-| `data/processed/anomaly_scores.parquet` | one row per station-hour | Isolation Forest score, thresholds flags, episode labels |
+| `data/processed/anomaly_scores.parquet` | one row per station-hour | Gaussian anomaly score, threshold flags, episode labels |
 | `data/processed/pollution_episodes.parquet` | run-length episodes | Sustained episodes (≥6 consecutive hours at AQI ≥ 201) and other flagged runs |
 | `data/processed/app_latest_state.parquet` | 350 rows | Latest observed state per station for the app |
 | `data/processed/app_anomaly_events.parquet` | event list | Top flagged anomalies with station metadata for the app |
 | `data/processed/app_high_pollution_windows.csv` | per station × date | High-pollution summary used by historical views |
 | `data/processed/eval/per_station_h{h}.parquet` | 350 rows per horizon | Per-station test metrics (MAE, RMSE, bias, n) |
-| `data/processed/eval/test_predictions_h{6,24}.parquet` | test rows (every 2nd hour) | Test predictions and CQR intervals for figures |
+| `data/processed/eval/test_predictions_h{6,24}.parquet` | test rows (every 2nd hour) | Test predictions and 90% error range for figures |
 
 ## Station selection rule
 

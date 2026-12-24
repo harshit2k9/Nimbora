@@ -85,8 +85,8 @@ def diebold_mariano(y_true: np.ndarray, pred_a: np.ndarray, pred_b: np.ndarray,
     return {"n": int(n), "dm_stat": round(float(dm_stat), 3), "p_value": float(p)}
 
 
-def conformal_quantile(scores: np.ndarray, alpha: float = 0.10) -> float:
-    """Finite-sample split-conformal quantile with the (n+1) correction."""
+def error_band_quantile(scores: np.ndarray, alpha: float = 0.10) -> float:
+    """Upper 1-alpha quantile of validation absolute errors with the (n+1) correction."""
     s = np.asarray(scores, dtype=np.float64)
     s = s[np.isfinite(s)]
     n = len(s)

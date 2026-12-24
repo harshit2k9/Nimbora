@@ -1,6 +1,6 @@
 target,horizon,method,n,coverage,mean_width,winkler
-pm25,1,split_conformal,1240944,0.9088,27.374,55.84
-pm25,3,split_conformal,1240619,0.9028,44.071,85.984
-pm25,6,split_conformal,1240742,0.9189,71.045,123.232
-pm25,12,split_conformal,1239784,0.9112,72.784,127.661
-pm25,24,split_conformal,1237847,0.9124,68.596,124.085
+pm25,1,error_range,1240944,0.9088,27.374,55.84
+pm25,3,error_range,1240619,0.9028,44.071,85.984
+pm25,6,error_range,1240742,0.9189,71.045,123.232
+pm25,12,error_range,1239784,0.9112,72.784,127.661
+pm25,24,error_range,1237847,0.9124,68.596,124.085

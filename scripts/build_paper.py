@@ -77,9 +77,8 @@ hp = load_csv("hyperparameter_search")
 an = load_json("anomaly_eval")
 summary = load_json("training_summary")
 holdouts = load_json("holdouts")
-shap6 = load_csv("shap_global_h6")
-shap24 = load_csv("shap_global_h24")
-local6 = load_json("local_explanation_h6")
+fi6 = load_csv("feature_importance_h6")
+fi24 = load_csv("feature_importance_h24")
 dq = json.loads((ROOT / "reports" / "data_quality" / "data_quality_report.json").read_text())
 src = json.loads((resolve(CFG["data"]["raw_dir"]) / "source_metadata.json").read_text())
 meta_t = json.loads((resolve(CFG["paths"]["models_dir"]) / "forecasting" / "aqi" / "exp_temporal" / "metadata.json").read_text())
@@ -107,10 +106,8 @@ for h in HZ:
 xgb_best_count = sum(1 for h in HZ if best_models[h] == "xgboost")
 n_test6 = int(test[(test["model"] == "xgboost") & (test["horizon"] == 6)]["n"].iloc[0])
 ins = im.set_index(["horizon", "method"])
-cov_cqr = {h: float(ins.loc[(h, "cqr"), "coverage"]) for h in HZ}
-cov_split = {h: float(ins.loc[(h, "split_conformal"), "coverage"]) for h in HZ}
-wid_cqr = {h: float(ins.loc[(h, "cqr"), "mean_width"]) for h in HZ}
-wid_split = {h: float(ins.loc[(h, "split_conformal"), "mean_width"]) for h in HZ}
+cov_err = {h: float(ins.loc[(h, "error_range"), "coverage"]) for h in HZ}
+wid_err = {h: float(ins.loc[(h, "error_range"), "mean_width"]) for h in HZ}
 g = geo.set_index(["setting", "horizon", "model"])["mae"]
 
 # ----------------------------------------------------------------------------------
@@ -153,10 +150,8 @@ def tab_rmse_r2():
 def tab_intervals():
     lines = []
     for h in HZ:
-        c = ins.loc[(h, "cqr")]
-        s = ins.loc[(h, "split_conformal")]
-        lines.append(f"+{h} & {c['coverage']:.3f} & {c['mean_width']:.1f} & {c['winkler']:.1f} & "
-                     f"{s['coverage']:.3f} & {s['mean_width']:.1f} & {s['winkler']:.1f} \\\\")
+        s = ins.loc[(h, "error_range")]
+        lines.append(f"+{h} & {s['coverage']:.3f} & {s['mean_width']:.1f} & {s['winkler']:.1f} \\\\\\\\")
     return "\n".join(lines)
 
 
@@ -276,8 +271,8 @@ def tab_anomaly():
             f"{h['precision']:.3f} & {h['recall']:.3f} & {h['f1']:.3f} \\\\")
 
 
-def top_shap_text(n=5):
-    items = [f"{r['label'].lower()} ({r['mean_abs_shap']:.2f})" for _, r in shap6.head(n).iterrows()]
+def top_imp_text(n=5):
+    items = [f"{r['label'].lower()} ({r['share'] * 100:.1f}\\% gain share)" for _, r in fi6.head(n).iterrows()]
     return ", ".join(items[:-1]) + ", and " + items[-1]
 
 
@@ -316,18 +311,15 @@ V.update({
     "n_test6": f"{n_test6:,}",
     "n_train6": f"{int(meta_t['horizons']['6']['n_train_rows']):,}",
     "xgb_iter6": f"{meta_t['horizons']['6']['best_iteration']}",
-    "cqr_q6": f2(meta_t['horizons']['6']['conformal']['cqr_q'], 1),
-    "cov_cqr_mean": f"{np.mean(list(cov_cqr.values())):.3f}",
-    "cov_split_mean": f"{np.mean(list(cov_split.values())):.3f}",
-    "cov_cqr6": f3(cov_cqr[6]), "cov_split6": f3(cov_split[6]),
-    "wid_cqr6": f2(wid_cqr[6], 1), "wid_split6": f2(wid_split[6], 1),
-    "cov_cqr24": f3(cov_cqr[24]), "cov_split24": f3(cov_split[24]),
-    "wid_cqr24": f2(wid_cqr[24], 1), "wid_split24": f2(wid_split[24], 1),
-    "win_cqr6": f2(ins.loc[(6, 'cqr'), 'winkler'], 1), "win_split6": f2(ins.loc[(6, 'split_conformal'), 'winkler'], 1),
-    "narrower6": "CQR" if wid_cqr[6] < wid_split[6] else "split conformal",
-    "lowerwink6": "CQR" if ins.loc[(6, 'cqr'), 'winkler'] < ins.loc[(6, 'split_conformal'), 'winkler'] else "split conformal",
-    "narrower_all": "CQR" if np.mean(list(wid_cqr.values())) < np.mean(list(wid_split.values())) else "split conformal",
-    "cqr_wink_wins": ", ".join(f"+{h}\\,h" for h in HZ if ins.loc[(h, 'cqr'), 'winkler'] < ins.loc[(h, 'split_conformal'), 'winkler']) or "none of the horizons",
+    "err_q6": f2(meta_t['horizons']['6']['error_q90'], 1),
+    "cov_err_mean": f"{np.mean(list(cov_err.values())):.3f}",
+    "cov_err6": f3(cov_err[6]), "wid_err6": f2(wid_err[6], 1),
+    "cov_err24": f3(cov_err[24]), "wid_err24": f2(wid_err[24], 1),
+    "win_err6": f2(ins.loc[(6, 'error_range'), 'winkler'], 1),
+    "top_imp": top_imp_text(5),
+    "fi6_1": fi6.iloc[0]['label'].lower(), "fi6_1v": f"{(fi6.iloc[0]['share'] * 100):.1f}",
+    "fi6_2": fi6.iloc[1]['label'].lower(), "fi6_2v": f"{(fi6.iloc[1]['share'] * 100):.1f}",
+    "fi6_3": fi6.iloc[2]['label'].lower(), "fi6_3v": f"{(fi6.iloc[2]['share'] * 100):.1f}",
     "dm_rf24": f2(float(dm[(dm['model_a'] == 'xgboost') & (dm['model_b'] == 'random_forest') & (dm['loss'] == 'absolute') & (dm['horizon'] == 24)]['dm_stat'].iloc[0]), 1),
     "ga_st1": f2(float(g.loc[("unseen_station", 1, "xgboost")])), "ga_st24": f2(float(g.loc[("unseen_station", 24, "xgboost")])),
     "ga_stp24": f2(float(g.loc[("unseen_station", 24, "persistence")])),
@@ -362,14 +354,6 @@ V.update({
     "an_contam": f"{an['contamination']*100:.0f}",
     "rob_stations": f"{int(rb['n_stations'].iloc[0])}",
     "an_thr": f2(an['thresholds']['flag'], 3),
-    "top_shap": top_shap_text(5),
-    "shap6_1": shap6.iloc[0]['label'].lower(), "shap6_1v": f2(shap6.iloc[0]['mean_abs_shap']),
-    "shap6_2": shap6.iloc[1]['label'].lower(), "shap6_2v": f2(shap6.iloc[1]['mean_abs_shap']),
-    "shap6_3": shap6.iloc[2]['label'].lower(), "shap6_3v": f2(shap6.iloc[2]['mean_abs_shap']),
-    "local_station": str(local6['station_id']).replace('_', '\\_'), "local_ts": str(local6['ts'])[:16],
-    "local_obs": f2(local6['observed_target'], 0), "local_base": f2(local6['base_value'], 1),
-    "local_pos": "; ".join(f"{c['label'].lower()} ({c['shap']:+.1f})" for c in local6['top_positive'][:3]),
-    "local_neg": "; ".join(f"{c['label'].lower()} ({c['shap']:+.1f})" for c in local6['top_negative'][:3]),
     "n_rejected": f"{src['selection_rule']['stations_selected']}",
     "dq_aqi_start": str(dq['aqi_hourly']['start'])[:10], "dq_aqi_end": str(dq['aqi_hourly']['end'])[:10],
     "miss_pm25": f"{dq['pollutants_hourly']['missingness']['pm25']*100:.1f}",
@@ -405,7 +389,7 @@ TEX = r"""
 
 \begin{document}
 
-\title{Nimbora: A Nationwide Spatiotemporal Benchmark for Multi-Horizon Air-Quality Forecasting in India with Geographic Generalization, Missing-Data Robustness, and Conformal Uncertainty}
+\title{Nimbora: A Nationwide Spatiotemporal Benchmark for Multi-Horizon Air-Quality Forecasting in India with Geographic Generalization, Missing-Data Robustness, and Calibrated Error Ranges}
 
 \author{\IEEEauthorblockN{Harshit Kumar}
 \IEEEauthorblockA{Nimbora Research Project\\ India}}
@@ -413,11 +397,11 @@ TEX = r"""
 \maketitle
 
 \begin{abstract}
-Short-term air-quality forecasts that are accurate, uncertainty-aware and transferable across monitoring stations are needed for public communication and policy in India, yet most published models are trained on a single city, evaluated with random splits, and report neither geographic generalization nor calibrated uncertainty. We present Nimbora, a reproducible national benchmark and system for station-level, multi-horizon forecasting of the Central Pollution Control Board (CPCB) National AQI and PM$_{2.5}$ over India. The dataset harmonises official hourly AQI reports and 15-minute station measurements from <<n_stations>> CPCB monitoring stations in <<n_states>> states and union territories and <<n_cities>> cities (<<aqi_rows>> hourly AQI observations, January 2023--<<period_end>>), selected by an explicit coverage rule. A leakage-safe causal feature pipeline (<<n_features>> features in five groups: AQI dynamics, pollutants, station weather, calendar, and static coordinates) feeds one direct gradient-boosted tree per horizon (1, 3, 6, 12 and 24\,h). Evaluation uses a strict chronological split (train 2023--2024, validation 2025, test 2026) with an $h$-hour embargo, plus grouped holdouts of <<hold_stations>> unseen stations and <<hold_city_stations>> stations in <<hold_cities>> unseen cities. On the 2026 test set, XGBoost attains the lowest MAE in <<xgb_best_count>> of five horizons and reduces MAE relative to persistence by <<imp1>>\% at 1\,h, <<imp6>>\% at 6\,h, and <<imp24>>\% at 24\,h. Both conformal methods reach near-nominal 90\% coverage (mean <<cov_cqr_mean>> for conformalized quantile regression and <<cov_split_mean>> for split conformal). Split conformal is much sharper at short horizons (at 6\,h, <<wid_split6>> versus <<wid_cqr6>> AQI points and Winkler <<win_split6>> versus <<win_cqr6>>), while CQR attains the lower Winkler score at <<cqr_wink_wins>>; we analyse this trade-off as a bounded quantile-model budget result. Geographic holdouts show that the model transfers to unseen stations and cities, but with a clear accuracy gap that we quantify. Ablations, artificial missing-history masking, pollution-episode error analysis, Isolation Forest spike detection and SHAP explanations complete the benchmark. All code, models, metrics and a public-facing dashboard are reproducible from one pipeline.
+Short-term air-quality forecasts that are accurate, uncertainty-aware and transferable across monitoring stations are needed for public communication and policy in India, yet most published models are trained on a single city, evaluated with random splits, and report neither geographic generalization nor calibrated uncertainty. We present Nimbora, a reproducible national benchmark and system for station-level, multi-horizon forecasting of the Central Pollution Control Board (CPCB) National AQI and PM$_{2.5}$ over India. The dataset harmonises official hourly AQI reports and 15-minute station measurements from <<n_stations>> CPCB monitoring stations in <<n_states>> states and union territories and <<n_cities>> cities (<<aqi_rows>> hourly AQI observations, January 2023--<<period_end>>), selected by an explicit coverage rule. A leakage-safe causal feature pipeline (<<n_features>> features in five groups: AQI dynamics, pollutants, station weather, calendar, and static coordinates) feeds one direct gradient-boosted tree per horizon (1, 3, 6, 12 and 24\,h). Evaluation uses a strict chronological split (train 2023--2024, validation 2025, test 2026) with an $h$-hour embargo, plus grouped holdouts of <<hold_stations>> unseen stations and <<hold_city_stations>> stations in <<hold_cities>> unseen cities. On the 2026 test set, XGBoost attains the lowest MAE in <<xgb_best_count>> of five horizons and reduces MAE relative to persistence by <<imp1>>\% at 1\,h, <<imp6>>\% at 6\,h, and <<imp24>>\% at 24\,h. The 90\% error range, formed from the 90th percentile of absolute validation errors, reaches near-nominal coverage (mean <<cov_err_mean>> across the five horizons and <<cov_err6>> at 6\,h) with mean width <<wid_err6>> AQI points and Winkler score <<win_err6>> at 6\,h. Geographic holdouts show that the model transfers to unseen stations and cities, but with a clear accuracy gap that we quantify. Ablations, artificial missing-history masking, pollution-episode error analysis, Gaussian anomaly detection and XGBoost gain feature importance complete the benchmark. All code, models, metrics and a public-facing dashboard are reproducible from one pipeline.
 \end{abstract}
 
 \begin{IEEEkeywords}
-air quality forecasting, AQI, PM$_{2.5}$, India, CPCB, spatiotemporal machine learning, XGBoost, conformal prediction, uncertainty quantification, isolation forest, SHAP, geographic generalization
+air quality forecasting, AQI, PM$_{2.5}$, India, CPCB, spatiotemporal machine learning, XGBoost, prediction intervals, uncertainty quantification, Gaussian anomaly detection, feature importance, geographic generalization
 \end{IEEEkeywords}
 
 \section{Introduction}
@@ -429,9 +413,9 @@ This paper addresses these gaps with \textbf{Nimbora}, a nationwide benchmark, m
 \begin{enumerate}
 \item \textbf{A reproducible national benchmark.} We harmonise official CPCB hourly AQI and 15-minute station measurements for <<n_stations>> well-covered stations across <<n_states>> states/UTs and <<n_cities>> cities, with documented timezone, coverage, duplicate-resolution and aggregation rules, and a leakage-safe causal feature pipeline that is unit-tested for temporal leakage.
 \item \textbf{Chronological and geographic evaluation.} We combine a strict chronological split with an $h$-hour embargo (2026 test year) and grouped holdouts of unseen stations and unseen cities, and we compare XGBoost with persistence, seasonal-naive, hierarchical climatology, Linear Regression and Random Forest using MAE, RMSE, $R^2$ and Diebold--Mariano tests.
-\item \textbf{Calibrated uncertainty.} We provide 90\% prediction intervals with conformalized quantile regression (CQR) \cite{romano2019} and compare them with symmetric split conformal intervals \cite{lei2018} in coverage, width and Winkler score, and we report where the simpler method wins.
+\item \textbf{Calibrated uncertainty.} We provide symmetric 90\% prediction error ranges calibrated from 2025 validation absolute errors and evaluate coverage, width and Winkler score.
 \item \textbf{Robustness and diagnostic evidence.} We quantify accuracy under artificial missing origin history, by target AQI category, during rapid increases, under input staleness and across seasons, and we ablate five feature groups.
-\item \textbf{Spike intelligence and explainability.} We combine a causal Isolation Forest \cite{liu2008} with sustained-episode logic and a heuristic reference evaluation, and we provide global and local SHAP explanations \cite{lundberg2017}.
+\item \textbf{Spike intelligence and feature importance.} We combine a multivariate Gaussian anomaly detector with sustained-episode logic and a heuristic reference evaluation, and we report XGBoost gain feature importance.
 \end{enumerate}
 
 The rest of the paper is organised as follows. Section~\ref{sec:related} reviews related work. Section~\ref{sec:data} describes the data. Section~\ref{sec:method} presents the methodology. Section~\ref{sec:setup} gives the experimental setup, Section~\ref{sec:results} reports results, Section~\ref{sec:discussion} discusses findings, limitations and threats to validity, and Section~\ref{sec:conclusion} concludes.
@@ -442,9 +426,9 @@ The rest of the paper is organised as follows. Section~\ref{sec:related} reviews
 
 \textbf{Forecasting in India.} Agarwal and Sahu compare statistical models for PM$_{2.5}$ in Bengaluru and Delhi \cite{agarwal2023}. Kumar and Pande evaluate multiple machine-learning models on Indian city data \cite{kumarpande2023}. Sharma et al.\ compare ARIMAX/SARIMAX with Random Forest and SVM for Delhi \cite{sharma2025}, and Karnati et al.\ analyse imputation and forecasting models for Delhi PM$_{2.5}$ \cite{karnati2025}. Deep learning approaches include GRU encoder--decoder models for New Delhi \cite{shakya2023}, hybrid BiGRU--1DCNN models across Delhi stations \cite{ahmad2025}, DCNN--LSTM classifiers \cite{barthwal2024}, and STL--CNN--BiLSTM hybrids \cite{sreenivasulu2024}. These studies establish the value of nonlinear models but typically evaluate within one city and without calibrated uncertainty or unseen-station tests.
 
-\textbf{Methods.} Tree ensembles, especially gradient-boosted trees \cite{chen2016} and Random Forests \cite{breiman2001}, are strong baselines for tabular time-series features with missing values. Classical forecasting baselines such as persistence, seasonal naive and climatology remain essential references \cite{hyndman2021}. Conformal prediction provides distribution-free intervals \cite{lei2018}, and CQR adapts interval width to heteroscedastic errors \cite{romano2019}. Forecast comparisons should use proper scoring rules and tests of equal accuracy \cite{gneiting2007,diebold1995}; we use the Harvey--Leybourne--Newbold corrected Diebold--Mariano test with Newey--West variance \cite{dm1995hln,nw1987}. For anomaly detection, Isolation Forest isolates observations that are easy to separate in random trees \cite{liu2008}. SHAP values provide additive feature attributions \cite{lundberg2017}.
+\textbf{Methods.} Tree ensembles, especially gradient-boosted trees \cite{chen2016} and Random Forests \cite{breiman2001}, are strong baselines for tabular time-series features with missing values. Classical forecasting baselines such as persistence, seasonal naive and climatology remain essential references \cite{hyndman2021}. Forecast comparisons should use proper scoring rules and tests of equal accuracy \cite{gneiting2007,diebold1995}; we use the Harvey--Leybourne--Newbold corrected Diebold--Mariano test with Newey--West variance \cite{dm1995hln,nw1987}. For uncertainty we use a symmetric 90\% error range from validation absolute errors. For anomaly detection, multivariate Gaussian density estimation flags readings with low probability under the training distribution. Feature importance uses the built-in gain of the boosted trees.
 
-To our knowledge, Nimbora is the first openly reproducible study that combines (i) national multi-station training and evaluation, (ii) chronological and geographic holdout testing, (iii) conformal multi-horizon uncertainty, (iv) missing-history robustness and episode error analysis, and (v) an integrated anomaly and explanation layer in one pipeline.
+To our knowledge, Nimbora is the first openly reproducible study that combines (i) national multi-station training and evaluation, (ii) chronological and geographic holdout testing, (iii) calibrated multi-horizon error ranges, (iv) missing-history robustness and episode error analysis, and (v) an integrated anomaly and feature-importance layer in one pipeline.
 
 \section{Data}
 \label{sec:data}
@@ -505,8 +489,8 @@ The chronological split uses 2023-01-01 to 2024-12-31 for training, 2025 for val
 
 For \textbf{geographic holdouts} (seed 42), (i) <<hold_stations>> stations (20\%) are removed from training and validation and tested on their 2026 data (unseen stations), and (ii) all stations in <<hold_cities>> cities (20\% of cities, <<hold_city_stations>> stations) are held out as unseen cities. Models are trained on seen stations/cities from 2023--2024 and validated on 2025.
 
-\subsection{Conformal uncertainty quantification}
-We calibrate 90\% prediction intervals on 2025 validation residuals. For \textbf{CQR} \cite{romano2019}, two additional XGBoost quantile models estimate the 5th and 95th conditional quantiles $q_{0.05}, q_{0.95}$ at each horizon (200 boosting rounds on a systematic 250,000-row training subsample, learning rate 0.08). Conformity scores $E_i = \max(q_{0.05}(\mathbf{x}_i)-y_i,\, y_i-q_{0.95}(\mathbf{x}_i))$ are computed on validation rows, and $Q$ is their finite-sample $\lceil (n+1)(1-\alpha)\rceil/n$ quantile with $\alpha=0.10$. Test intervals are $[q_{0.05}(\mathbf{x})-Q,\; q_{0.95}(\mathbf{x})+Q]$. For comparison, \textbf{split conformal} intervals use $\hat{y}\pm Q_{|e|}$ where $Q_{|e|}$ is the conformal quantile of validation absolute residuals \cite{lei2018}. For PM$_{2.5}$ we use split conformal intervals. We report empirical coverage, mean width and the Winkler score \cite{gneiting2007}.
+\subsection{Uncertainty quantification}
+We calibrate a symmetric 90\% prediction error range on 2025 validation absolute errors. For each horizon, let $e_i = |y_i - \hat{y}_i|$ on validation rows. We take the finite-sample upper quantile $Q = e_{(\lceil (n+1)(1-\alpha)\rceil)}$ with $\alpha=0.10$, and use intervals $\hat{y} \pm Q$ for the test year and in the application. The same procedure is used for PM$_{2.5}$. We report empirical coverage, mean width and the Winkler score \cite{gneiting2007}.
 
 \subsection{Statistical tests}
 We compare models with Diebold--Mariano tests \cite{diebold1995} on paired 2026 test errors (absolute and squared loss) using Newey--West long-run variance with lag $h-1$ \cite{nw1987} and the Harvey--Leybourne--Newbold small-sample correction \cite{dm1995hln}.
@@ -514,12 +498,12 @@ We compare models with Diebold--Mariano tests \cite{diebold1995} on paired 2026 
 \subsection{Ablations, robustness and diagnostics}
 Feature-group ablations at horizons 6 and 24 remove one group at a time (weather, pollutants, static coordinates) or restrict the model to compact subsets (AQI only; AQI lags only), trained on a 1/16 hourly stride. For \textbf{missing-history robustness}, we select <<rob_stations>> stations deterministically, randomly mask origin AQI history before the test period at rates 0--75\%, recompute features causally from masked history, and evaluate the saved horizon-6 and horizon-24 models on 2026 targets. Error analysis stratifies test errors by target AQI category, rapid rise (target at least 50 points above the origin level), input staleness and season.
 
-\subsection{Spike intelligence and explainability}
-An Isolation Forest \cite{liu2008} (150 trees, contamination <<an_contam>>\%, maximum 200,000 samples) is fitted on a random sample of <<an_samples>> rows from 2023--2024 after robust scaling. Causal features are AQI level (forward-fill limit 3\,h), 1\,h and 3\,h change, 24\,h rolling mean and standard deviation, PM$_{2.5}$/PM$_{10}$ ratio, hour and month sine/cosine, and data gap (capped at 24\,h). The anomaly score is the negative isolation depth from \texttt{score\_samples}. Thresholds are calibrated on training scores: flag at the 98th percentile (<<an_thr>>), moderate at 98\%, high at 99.5\%. A \emph{sustained pollution episode} is a run of at least 6 consecutive hours with observed AQI $\ge 201$ (CPCB ``Poor'' or worse); flagged readings inside episodes are labelled sustained, others isolated. Because no incident labels exist, we evaluate agreement with a rule-based heuristic reference on 2026 (3\,h AQI rise $\ge 60$ with AQI $\ge 150$, or AQI above the station's training-period 99.5th percentile). For explainability, SHAP \cite{lundberg2017} with tree explainers provides global mean $|$SHAP$|$ values on a 12,000-row 2026 test sample and local attributions for individual forecasts.
+\subsection{Spike intelligence and feature importance}
+A multivariate Gaussian anomaly detector is fitted on a random sample of <<an_samples>> rows from 2023--2024 after per-station normalisation of continuous features using 2023--2024 median and IQR. Causal features are AQI level (forward-fill limit 3\,h), 1\,h and 3\,h change, 24\,h rolling mean and standard deviation, PM$_{2.5}$/PM$_{10}$ ratio, hour and month sine/cosine, and data gap (capped at 24\,h). The anomaly score is the negative log-likelihood under the fitted Gaussian distribution with covariance regularisation 0.05. Thresholds are the 98th, 98th and 99.5th percentiles of 2025 held-out scores (flag threshold <<an_thr>>; contamination <<an_contam>>\%). A \emph{sustained pollution episode} is a run of at least 6 consecutive hours with observed AQI $\ge 201$ (CPCB ``Poor'' or worse); flagged readings inside episodes are labelled sustained, others isolated. Because no incident labels exist, we evaluate agreement with a rule-based heuristic reference on 2026 (3\,h AQI rise $\ge 60$ with AQI $\ge 150$, or AQI above the station's training-period 99.5th percentile). For feature importance we use the built-in total gain of the fitted XGBoost trees at each horizon.
 
 \section{Experimental Setup}
 \label{sec:setup}
-All experiments run on Python 3.12 with Polars, scikit-learn 1.10, XGBoost 3.5, SHAP 0.54 and fixed seed 42. The pipeline is reproducible with \texttt{python -m nimbora.cli all}; Table~\ref{tab:mae} reports the primary results. Model artefacts, metric tables, data-quality reports and figures are saved and consumed by a Streamlit application that never retrains models.
+All experiments run on Python 3.12 with Polars, scikit-learn 1.10, XGBoost 3.5 and fixed seed 42. The pipeline is reproducible with \texttt{python -m nimbora.cli all}; Table~\ref{tab:mae} reports the primary results. Model artefacts, metric tables, data-quality reports and figures are saved and consumed by a Streamlit application that never retrains models.
 
 \section{Results}
 \label{sec:results}
@@ -564,19 +548,17 @@ Metric & +1\,h & +3\,h & +6\,h & +12\,h & +24\,h \\
 \end{table}
 
 \subsection{Uncertainty quality}
-Table~\ref{tab:int} and Fig.~\ref{fig:intervals} show interval performance. CQR achieves mean empirical coverage of <<cov_cqr_mean>> and split conformal <<cov_split_mean>> (target 0.90), with coverage <<cov_cqr6>> and <<cov_split6>> at 6\,h and <<cov_cqr24>> and <<cov_split24>> at 24\,h, respectively. At 6\,h, CQR has mean width <<wid_cqr6>> and Winkler score <<win_cqr6>>, while split conformal has mean width <<wid_split6>> and Winkler score <<win_split6>>. Both methods are calibrated in coverage, but at short horizons split conformal is much sharper and also attains the lower Winkler score; at long horizons the ordering of Winkler scores changes in favour of CQR (CQR has the lower Winkler score at <<cqr_wink_wins>>) even though its intervals remain wider. The reason is visible in the calibration parameters: the quantile models were trained with a bounded 200-round budget and a 250,000-row subsample, so their conditional 5th and 95th quantiles remain conservative (the CQR conformity correction $Q$ is close to zero or slightly negative), and the adaptive band is never as sharp as the symmetric band around a well-fitted point model at short horizons. We report this as a mixed result for CQR under a small quantile-model budget rather than tuning it on test data. Coverage is slightly above nominal at most horizons, which we report rather than correct.
+Table~\ref{tab:int} and Fig.~\ref{fig:intervals} show the 90\% error range. Mean empirical coverage is <<cov_err_mean>> (target 0.90), with <<cov_err6>> at 6\,h and <<cov_err24>> at 24\,h. At 6\,h the mean width is <<wid_err6>> AQI points and the Winkler score is <<win_err6>>. Coverage stays close to nominal at every horizon and the width grows with horizon. Coverage is slightly above nominal at most horizons, which we report rather than correct.
 
 \begin{table}[t]
 \centering
-\caption{90\% prediction intervals on the 2026 test set: empirical coverage, mean width (AQI points) and Winkler score.}
+\caption{90\% prediction error range on the 2026 test set: empirical coverage, mean width (AQI points) and Winkler score.}
 \label{tab:int}
 \footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lcccccc@{}}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
 \toprule
-\multirow{2}{*}{Horizon} & \multicolumn{3}{c}{CQR} & \multicolumn{3}{c}{Split conformal} \\
-\cmidrule(lr){2-4}\cmidrule(lr){5-7}
- & Cov. & Width & Winkler & Cov. & Width & Winkler \\
+Horizon & Cov. & Width & Winkler \\
 \midrule
 <<tab_int>>
 \bottomrule
@@ -586,7 +568,7 @@ Table~\ref{tab:int} and Fig.~\ref{fig:intervals} show interval performance. CQR 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/fig_intervals.pdf}
-\caption{Prediction interval diagnostics: (a) empirical coverage against the 0.90 target and (b) mean interval width.}
+\caption{90\% error range diagnostics: (a) empirical coverage against the 0.90 target and (b) mean interval width.}
 \label{fig:intervals}
 \end{figure}
 
@@ -640,7 +622,7 @@ Fig.~\ref{fig:resid} shows actual-versus-predicted values, the residual distribu
 \end{table*}
 
 \subsection{Geographic generalization to unseen stations and cities}
-Table~\ref{tab:geo} and Fig.~\ref{fig:generalization} report 2026 test performance on stations and cities never seen in training. On unseen stations, XGBoost MAE is <<ga_st1>> at 1\,h and <<ga_st24>> at 24\,h versus <<ga_stp1>> and <<ga_stp24>> for persistence (<<ga_st_imp1>>\% and <<ga_st_imp24>>\% reduction). On unseen cities, the corresponding values are <<ga_ci1>> and <<ga_ci24>> versus <<ga_cip1>> and <<ga_cip24>> (<<ga_ci_imp1>>\% and <<ga_ci_imp24>>\%). The model therefore transfers across geography using only its own causal history, co-located weather and static coordinates, although accuracy is lower than for seen stations. On unseen cities the 6\,h MAE is <<ga_ci6>> compared with <<ga_cicl6>> for hierarchical climatology and <<ga_st6>> on unseen stations. Split-conformal intervals calibrated on seen-station validation rows give <<hold_cov_st>> coverage on unseen stations at 6\,h and <<hold_cov>> on unseen cities (mean width <<hold_wid>>): transfer to unseen stations largely preserves calibration, while unseen cities show a clear shortfall from the 0.90 target, so recalibration on held-out cities is advisable for newly covered cities.
+Table~\ref{tab:geo} and Fig.~\ref{fig:generalization} report 2026 test performance on stations and cities never seen in training. On unseen stations, XGBoost MAE is <<ga_st1>> at 1\,h and <<ga_st24>> at 24\,h versus <<ga_stp1>> and <<ga_stp24>> for persistence (<<ga_st_imp1>>\% and <<ga_st_imp24>>\% reduction). On unseen cities, the corresponding values are <<ga_ci1>> and <<ga_ci24>> versus <<ga_cip1>> and <<ga_cip24>> (<<ga_ci_imp1>>\% and <<ga_ci_imp24>>\%). The model therefore transfers across geography using only its own causal history, co-located weather and static coordinates, although accuracy is lower than for seen stations. On unseen cities the 6\,h MAE is <<ga_ci6>> compared with <<ga_cicl6>> for hierarchical climatology and <<ga_st6>> on unseen stations. The 90\% error range calibrated on seen-station validation rows gives <<hold_cov_st>> coverage on unseen stations at 6\,h and <<hold_cov>> on unseen cities (mean width <<hold_wid>>): transfer to unseen stations largely preserves calibration, while unseen cities show a clear shortfall from the 0.90 target, so recalibration on held-out cities is advisable for newly covered cities.
 
 \begin{table}[t]
 \centering
@@ -710,11 +692,11 @@ Table~\ref{tab:rob} and Fig.~\ref{fig:ablrob}(b) show test MAE when origin AQI h
 \end{figure*}
 
 \subsection{PM$_{2.5}$ concentration forecasting}
-Table~\ref{tab:pm} reports PM$_{2.5}$ forecasting on the same split and features. At 6\,h, XGBoost achieves MAE <<pm_mae6>> \si{\micro\gram\per\cubic\meter} versus <<pm_p6>> for persistence, with split-conformal coverage <<pm_cov6>>. The target is secondary; the result shows that the pipeline supports pollutant-level forecasting when data volume permits.
+Table~\ref{tab:pm} reports PM$_{2.5}$ forecasting on the same split and features. At 6\,h, XGBoost achieves MAE <<pm_mae6>> \si{\micro\gram\per\cubic\meter} versus <<pm_p6>> for persistence, with 90\% error range coverage <<pm_cov6>>. The target is secondary; the result shows that the pipeline supports pollutant-level forecasting when data volume permits.
 
 \begin{table}[t]
 \centering
-\caption{PM$_{2.5}$ ($\si{\micro\gram\per\cubic\meter}$) test results: XGBoost MAE, RMSE, $R^2$, persistence MAE, and 90\% split-conformal coverage and mean width.}
+\caption{PM$_{2.5}$ ($\si{\micro\gram\per\cubic\meter}$) test results: XGBoost MAE, RMSE, $R^2$, persistence MAE, and 90\% error range coverage and mean width.}
 \label{tab:pm}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
@@ -728,7 +710,7 @@ Horizon & MAE & RMSE & $R^2$ & Pers. MAE & Cov. & Width \\
 \end{table}
 
 \subsection{Spike intelligence}
-The Isolation Forest is fitted on 2023--2024 after normalising continuous features per station (median and IQR from 2023--2024), so a high score means ``unusual for this station'' rather than ``high relative to the national median''; without this step, high-pollution stations were flagged almost continuously. Thresholds are the 98th, 98th and 99.5th percentiles of 2025 held-out scores (flag threshold <<an_thr>>); calibrating on held-out rather than in-sample scores matters because in-sample forest scores are optimistic and would inflate the out-of-sample flag rate to about 10\% instead of the intended <<an_contam>>\%. Against the heuristic reference on 2026 data, precision is <<an_precision>>, recall <<an_recall>> and $F_1$ <<an_f1>> (Table~\ref{tab:an}, Fig.~\ref{fig:anomaly}). Agreement depends strongly on the definition of ``unusual'': the reference marks every hour above a station's historical 99.5th percentile as well as sharp rises, while the forest also responds to multivariate combinations and does not flag a high but steady level as unusual. We therefore present the anomaly layer as a ranked screening signal, not as an incident classifier. We find <<an_episodes>> sustained pollution episodes (at least 6 consecutive hours at AQI $\ge 201$) in the panel; flagged readings inside them are labelled sustained episodes, while isolated flags prompt a data-quality review.
+The Gaussian anomaly detector is fitted on 2023--2024 after normalising continuous features per station (median and IQR from 2023--2024), so a high score means ``unusual for this station'' rather than ``high relative to the national median''; without this step, high-pollution stations were flagged almost continuously. Thresholds are the 98th, 98th and 99.5th percentiles of 2025 held-out scores (flag threshold <<an_thr>>). Against the heuristic reference on 2026 data, precision is <<an_precision>>, recall <<an_recall>> and $F_1$ <<an_f1>> (Table~\ref{tab:an}, Fig.~\ref{fig:anomaly}). Agreement depends strongly on the definition of ``unusual'': the reference marks every hour above a station's historical 99.5th percentile as well as sharp rises, while the detector also responds to multivariate combinations and does not flag a high but steady level as unusual. We therefore present the anomaly layer as a ranked screening signal, not as an incident classifier. We find <<an_episodes>> sustained pollution episodes (at least 6 consecutive hours at AQI $\ge 201$) in the panel; flagged readings inside them are labelled sustained episodes, while isolated flags prompt a data-quality review.
 
 \begin{table}[t]
 \centering
@@ -752,43 +734,43 @@ Scored & TP & FP & FN & Prec. & Rec. & $F_1$ \\
 \label{fig:anomaly}
 \end{figure}
 
-\subsection{Explainability}
-Fig.~\ref{fig:shap} shows global importance and a local example. The most important features for +6\,h forecasts are <<top_shap>>. The dominance of recent AQI lags and rolling means confirms that local persistence carries most short-term signal, while pollutant and weather features contribute the incremental predictive value seen in the ablations. For the local example (station <<local_station>>, <<local_ts>>, observed AQI <<local_obs>>, base value <<local_base>>), the largest positive contributions are <<local_pos>>, and the largest negative contributions are <<local_neg>> (in AQI points). These attributions describe model behaviour, not physical causation.
+\subsection{Feature importance}
+Fig.~\ref{fig:importance} shows the top XGBoost gain features for +6\,h forecasts. The most important features are <<top_imp>>. The dominance of recent AQI lags and rolling means confirms that local persistence carries most short-term signal, while pollutant and weather features contribute the incremental predictive value seen in the ablations. Gain importance describes model behaviour, not physical causation.
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=\textwidth]{figures/fig_shap.pdf}
-\caption{(a) Global mean $|$SHAP$|$ importance for +6\,h forecasts (2026 test sample). (b) Local SHAP explanation for an individual forecast.}
-\label{fig:shap}
+\includegraphics[width=\textwidth]{figures/fig_importance.pdf}
+\caption{Global XGBoost feature importance (total gain share) for +6\,h forecasts.}
+\label{fig:importance}
 \end{figure*}
 
 \subsection{Forecast example}
-Fig.~\ref{fig:forecast} shows observed AQI and +6\,h/+24\,h forecasts with the 90\% CQR band for a Delhi station during a high-pollution period in the 2026 test set. The model tracks the observed trajectory and widens the interval during the episode.
+Fig.~\ref{fig:forecast} shows observed AQI and +6\,h/+24\,h forecasts with the 90\% error range for a Delhi station during a high-pollution period in the 2026 test set. The model tracks the observed trajectory and widens the interval during the episode.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/fig_forecast_example.pdf}
-\caption{Observed AQI and +6\,h / +24\,h forecasts with the 90\% CQR interval on a 2026 test window for a Delhi station.}
+\caption{Observed AQI and +6\,h / +24\,h forecasts with the 90\% error range on a 2026 test window for a Delhi station.}
 \label{fig:forecast}
 \end{figure}
 
 \section{Discussion}
 \label{sec:discussion}
 \subsection{What the results show}
-Three findings stand out. First, a single national model with causal, station-local features substantially outperforms persistence and climatology at all horizons for well-covered stations, and the gain persists at 24\,h where climatological and seasonal-naive baselines are weak. Second, conformal prediction is feasible at national scale: both methods reach near-nominal coverage, and the sharper intervals in this study come from <<narrower_all>>, which points to the value of pairing conformal calibration with a strong point forecast. Third, the two conformal methods trade sharpness against adaptivity: split conformal is clearly better at short horizons, while CQR, calibrated but wide under a bounded quantile-model budget, obtains the lower Winkler score only at the longest horizons. More quantile capacity or adaptive conformal variants are needed before claiming a general gain over split conformal.
+Three findings stand out. First, a single national model with causal, station-local features substantially outperforms persistence and climatology at all horizons for well-covered stations, and the gain persists at 24\,h where climatological and seasonal-naive baselines are weak. Second, a simple symmetric 90\% error range calibrated on 2025 validation absolute errors gives near-nominal coverage at national scale and is cheap to maintain. It is deliberately not adaptive to heteroscedasticity, which remains a topic for future work.
 
 \subsection{Limitations}
-The study has important limitations. Station-level data describe a monitor's surroundings, not street-level or personal exposure; a nearby station is not necessarily representative of a person. The coverage rule excludes poorly covered and newly commissioned stations, so results describe the well-instrumented part of the CPCB network. The assessment covers one dataset snapshot (2023 to November 2026); the test year is a single year and its pollution regimes may differ from future years. Geographic holdouts remain within the same network, instrument types and AQI methodology. Origin subsampling during fitting trades a small amount of training density for computational feasibility. Conformal intervals assume exchangeability of calibration and test data and can under- or over-cover under distribution shift. The anomaly detector is unsupervised and evaluated only against a heuristic reference. Finally, SHAP values and ablations show model behaviour and association, not causal effects of emissions or weather.
+The study has important limitations. Station-level data describe a monitor's surroundings, not street-level or personal exposure; a nearby station is not necessarily representative of a person. The coverage rule excludes poorly covered and newly commissioned stations, so results describe the well-instrumented part of the CPCB network. The assessment covers one dataset snapshot (2023 to November 2026); the test year is a single year and its pollution regimes may differ from future years. Geographic holdouts remain within the same network, instrument types and AQI methodology. Origin subsampling during fitting trades a small amount of training density for computational feasibility. The 90% error range assumes that 2025 validation errors are representative of 2026 test errors and can under- or over-cover under distribution shift. The anomaly detector is unsupervised and evaluated only against a heuristic reference. Finally, feature importance and ablations show model behaviour and association, not causal effects of emissions or weather.
 
 \subsection{Threats to validity}
 Internal validity is supported by embargoed chronological splits, leakage unit tests and training-only preprocessing. Construct validity relies on official CPCB AQI as the target and on standard error and interval metrics. External validity is addressed, but not fully established, by unseen-station and unseen-city holdouts. Conclusion validity is supported by Diebold--Mariano tests with Newey--West variance and small-sample correction, while practical significance is assessed with MAE reductions.
 
 \subsection{Reproducibility and deployment}
-The pipeline downloads only public files, records checksums and access dates, fixes random seeds, stores every intermediate artefact and regenerates all models and metrics with one command. The interactive application loads saved models and metadata, computes local SHAP attributions on demand, and provides the same forecast, anomaly, historical and safer-time views built on the same artefacts, without retraining.
+The pipeline downloads only public files, records checksums and access dates, fixes random seeds, stores every intermediate artefact and regenerates all models and metrics with one command. The interactive application loads saved models and metadata, reads saved feature importance, and provides the same forecast, anomaly, historical and safer-time views built on the same artefacts, without retraining.
 
 \section{Conclusion and Future Work}
 \label{sec:conclusion}
-Nimbora provides a reproducible, nationally scoped benchmark for multi-horizon station-level AQI and PM$_{2.5}$ forecasting in India. Using <<n_stations>> CPCB stations, <<n_features>> causal features, chronological and geographic holdouts, conformal uncertainty and a suite of baselines and diagnostics, we show that gradient-boosted trees improve substantially over persistence and climatology, transfer to unseen stations and cities with a measurable gap, remain robust to heavy missing history, and can be paired with calibrated intervals, anomaly screening and SHAP explanations. Future work will train all 24 hourly horizons, add neighbour-station and satellite covariates under strict leakage control, evaluate adaptive conformal methods under seasonal shift, and integrate live CPCB or OpenAQ ingestion for operational forecasting.
+Nimbora provides a reproducible, nationally scoped benchmark for multi-horizon station-level AQI and PM$_{2.5}$ forecasting in India. Using <<n_stations>> CPCB stations, <<n_features>> causal features, chronological and geographic holdouts, calibrated 90\% error ranges and a suite of baselines and diagnostics, we show that gradient-boosted trees improve substantially over persistence and climatology, transfer to unseen stations and cities with a measurable gap, remain robust to heavy missing history, and can be paired with anomaly screening and XGBoost gain feature importance. Future work will train all 24 hourly horizons, add neighbour-station and satellite covariates under strict leakage control, evaluate adaptive interval methods under seasonal shift, and integrate live CPCB or OpenAQ ingestion for operational forecasting.
 
 \section*{Data and Code Availability}
 The data sources are public: Vonter/india-cpcb-aqi (ODbL 1.0) and xKDR Air-Quality-Database station locations (CC-BY 4.0). Code, configuration, tests, notebooks, saved metrics, model card and this paper are part of the Nimbora repository. The benchmark can be rebuilt with \texttt{python -m nimbora.cli all} and the dashboard started with \texttt{streamlit run app/streamlit\_app.py}.
@@ -812,14 +794,10 @@ The data sources are public: Vonter/india-cpcb-aqi (ODbL 1.0) and xKDR Air-Quali
 \bibitem{hyndman2021} R. J. Hyndman and G. Athanasopoulos, \emph{Forecasting: Principles and Practice}, 3rd ed. Melbourne, Australia: OTexts, 2021.
 \bibitem{breiman2001} L. Breiman, ``Random forests,'' \emph{Machine Learning}, vol. 45, no. 1, pp. 5--32, 2001.
 \bibitem{chen2016} T. Chen and C. Guestrin, ``XGBoost: A scalable tree boosting system,'' in \emph{Proc. 22nd ACM SIGKDD Int. Conf. Knowledge Discovery and Data Mining}, 2016, pp. 785--794.
-\bibitem{lei2018} J. Lei, M. G'Sell, A. Rinaldo, R. J. Tibshirani, and L. Wasserman, ``Distribution-free predictive inference for regression,'' \emph{Journal of the American Statistical Association}, vol. 113, no. 523, pp. 1094--1111, 2018.
-\bibitem{romano2019} Y. Romano, E. Patterson, and E. J. Cand\`es, ``Conformalized quantile regression,'' in \emph{Advances in Neural Information Processing Systems}, vol. 32, 2019.
 \bibitem{gneiting2007} T. Gneiting and A. E. Raftery, ``Strictly proper scoring rules, prediction, and estimation,'' \emph{Journal of the American Statistical Association}, vol. 102, no. 477, pp. 359--378, 2007.
 \bibitem{diebold1995} F. X. Diebold and R. S. Mariano, ``Comparing predictive accuracy,'' \emph{Journal of Business \& Economic Statistics}, vol. 13, no. 3, pp. 253--263, 1995.
 \bibitem{dm1995hln} D. I. Harvey, S. J. Leybourne, and P. Newbold, ``Testing the equality of prediction mean squared errors,'' \emph{International Journal of Forecasting}, vol. 13, no. 2, pp. 281--291, 1997.
 \bibitem{nw1987} W. K. Newey and K. D. West, ``A simple, positive semi-definite, heteroskedasticity and autocorrelation consistent covariance matrix,'' \emph{Econometrica}, vol. 55, no. 3, pp. 703--708, 1987.
-\bibitem{liu2008} F. T. Liu, K. M. Ting, and Z.-H. Zhou, ``Isolation forest,'' in \emph{Proc. 8th IEEE Int. Conf. Data Mining (ICDM)}, 2008, pp. 413--422.
-\bibitem{lundberg2017} S. M. Lundberg and S.-I. Lee, ``A unified approach to interpreting model predictions,'' in \emph{Advances in Neural Information Processing Systems}, vol. 30, 2017.
 \end{thebibliography}
 
 \balance
@@ -884,7 +862,7 @@ if PANDOC.exists():
     if md.returncode == 0:
         body = (PAPER / "paper.md").read_text(encoding="utf-8")
         header = ("# Nimbora: A Nationwide Spatiotemporal Benchmark for Multi-Horizon Air-Quality Forecasting "
-                  "in India with Geographic Generalization, Missing-Data Robustness, and Conformal Uncertainty\n\n"
+                  "in India with Geographic Generalization, Missing-Data Robustness, and Calibrated Error Ranges\n\n"
                   "**Harshit Kumar** — Nimbora Research Project, India\n\n"
                   "*LaTeX/PDF version: `paper/Nimbora_Research_Paper.pdf`*\n\n")
         (PAPER / "paper.md").write_text(header + body, encoding="utf-8")

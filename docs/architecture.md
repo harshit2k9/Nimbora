@@ -18,7 +18,7 @@ CPCB repositories (via Vonter/india-cpcb-aqi)      xKDR station locations
         +--> [5] Training      src/nimbora/models/train.py      --> models/forecasting/**, reports/metrics/*
         +--> [6] Anomaly       src/nimbora/models/anomaly.py    --> models/anomaly/**, data/processed/anomaly_scores.parquet,
         |                                                           pollution_episodes.parquet, reports/metrics/anomaly_eval.json
-        +--> [7] (optional) research analysis src/nimbora/explainability/ --> reports/metrics/shap_* (not used by the app)
+        +--> [7] Importance     src/nimbora/models/importance.py  --> reports/metrics/feature_importance_h{6,24}.csv
         |
         v
  [8] App assets  src/nimbora/app_assets.py    -----> data/processed/app_latest_state.parquet, app_anomaly_events.parquet
@@ -42,7 +42,7 @@ CPCB repositories (via Vonter/india-cpcb-aqi)      xKDR station locations
 | Prediction | `nimbora.models.predict` | Load saved XGBoost models; trajectory forecasts; 90% error range from 2025 validation errors; XGBoost gain importance | Forecasts for app and tests |
 | Anomaly | `nimbora.models.anomaly` | Per-station normalization + Gaussian (normal-distribution) anomaly detection; severity bands; sustained episodes; heuristic evaluation | Scores, episodes, metadata |
 | Live data | `app/components/live.py` | Free Open-Meteo air-quality API (CAMS model) at station coordinates, converted to CPCB AQI | Public home + Plan My Day |
-| Research analysis | `nimbora.explainability.explain` | Optional offline analysis of the paper; not used by the app or models | CSV/JSON/figures |
+| Importance | `nimbora.models.importance` | Built-in XGBoost gain importance for the saved +6 h and +24 h models; used by the app and paper | Feature-importance CSV |
 | Application | `app/` | Public home (live AQI, 24 h outlook, live city map), Plan My Day, and technical tools inside "For developers & researchers" | Streamlit app |
 
 ## Runtime behaviour
@@ -53,7 +53,7 @@ CPCB repositories (via Vonter/india-cpcb-aqi)      xKDR station locations
 - If a station has no feature row or models are missing, the page shows an error state and
   other pages continue to work.
 - The 90% error range is the prediction plus/minus the stored 90th percentile of 2025 validation
-  absolute errors (`split_q` in the model metadata). Feature importance is XGBoost's built-in gain.
+  absolute errors (`error_q90` in the model metadata). Feature importance is XGBoost's built-in gain.
 - Public pages call the Open-Meteo air-quality API (no key) for live data and fall back to the
   saved CPCB snapshot when the network fails. Research pages use the saved snapshot only.
 - All timestamps are IST.
@@ -63,5 +63,5 @@ CPCB repositories (via Vonter/india-cpcb-aqi)      xKDR station locations
 - Fixed random seed 42 for sampling, Random Forest and XGBoost.
 - All intermediate artefacts are persisted to Parquet/JSON/CSV.
 - `python -m nimbora.cli all` rebuilds everything from the public sources; individual stages can
-  be run with `acquire`, `validate`, `panel`, `features`, `train`, `anomaly`, `explain`.
+  be run with `acquire`, `validate`, `panel`, `features`, `train`, `anomaly`, `importance`.
 - `python -m nimbora.app_assets` rebuilds the small application tables.

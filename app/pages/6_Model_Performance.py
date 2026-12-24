@@ -76,7 +76,7 @@ with st.expander("Full metric table (MAE, RMSE, R², MAPE) - validation 2025 and
 st.subheader("2. Error band and statistical comparison")
 im = D.metrics_csv("interval_metrics")
 if not im.empty:
-    im = im[im["method"] == "split_conformal"].copy()
+    im = im[im["method"] == "error_range"].copy()
     im["method"] = "90% error range"
     c1, c2 = st.columns([1, 1])
     with c1:
@@ -275,7 +275,7 @@ if meta_file.exists():
     rows = []
     for h_str, info in mj["horizons"].items():
         rows.append({"horizon": int(h_str), "xgb_best_iteration": info.get("best_iteration"),
-                     "error_band_q_90": round(info.get("split_q", float("nan")), 2),
+                     "error_band_q_90": round(info.get("error_q90", float("nan")), 2),
                      "n_train_rows": info.get("n_train_rows"), "n_test_rows": info.get("n_test_rows"),
                      "trained_utc": info.get("trained_utc")})
     st.markdown("**Saved model artefacts (temporal experiment, AQI)**")

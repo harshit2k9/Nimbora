@@ -13,8 +13,8 @@ Build an all-India air-quality intelligence platform from a feature specificatio
 | Forecasting models (XGBoost, LR, RF), baselines, intervals, DM tests | `src/nimbora/models/train.py` | Done |
 | Geographic holdouts, ablations, missing-history robustness, PM2.5 | `src/nimbora/models/train.py` | Done |
 | Gaussian anomaly detection and episodes | `src/nimbora/models/anomaly.py` | Done |
-| XGBoost gain feature importance | `src/nimbora/models/predict.py` | Done |
-| Public Streamlit app with live data + developer tools | `app/` | Done |
+| Feature importance (XGBoost gain) | `src/nimbora/models/importance.py` | Done |
+| Streamlit dashboard (8 pages) | `app/` | Done |
 | End-to-end notebook | `notebooks/Nimbora_Complete_Analysis.ipynb` | Done |
 | Unit tests | `tests/` | Done |
 | Metrics, figures, data-quality report | `reports/` | Done |
@@ -28,11 +28,11 @@ Two public sources were used: the Vonter/india-cpcb-aqi mirror of CPCB 15-minute
 - **Task:** direct forecast of AQI at +1, +3, +6, +12 and +24 hours from causal station features.
 - **Features (62):** AQI dynamics (20), pollutants (20), weather (11), calendar (9), static coordinates (2).
 - **Splits:** train 2023–2024, validation 2025, test 2026-01-01 to 2026-11-30, with an h-hour embargo. Geographic holdouts: 70 unseen stations and 94 stations in 36 unseen cities.
-- **Models:** XGBoost (selected config from three candidates on validation +6 h MAE), Linear Regression, Random Forest; baselines persistence, seasonal naive and hierarchical climatology. All three ML models are taught in Coursera's Machine Learning Specialization.
-- **Error range:** 90% range = prediction ± the 90th percentile of absolute 2025 validation errors; coverage, width and Winkler score.
+- **Models:** XGBoost (selected config from three candidates on validation +6 h MAE), Linear Regression, Random Forest; baselines persistence, seasonal naive and hierarchical climatology.
+- **Uncertainty:** 90% symmetric error range from the 90th percentile of 2025 validation absolute errors; coverage, width and Winkler score.
 - **Significance:** Diebold–Mariano tests with Newey–West variance and HLN correction.
-- **Anomaly detection:** Gaussian (normal-distribution) anomaly detection (Course 3) on 11 causal features; sustained episodes of at least 6 hours at AQI ≥201; heuristic reference evaluation.
-- **Feature importance:** built-in XGBoost gain importance.
+- **Anomaly detection:** multivariate Gaussian on 11 causal features; sustained episodes of at least 6 hours at AQI ≥201; heuristic reference evaluation.
+- **Feature importance:** built-in XGBoost gain for the +6 h and +24 h models (`python -m nimbora.cli importance`).
 
 ## 5. Results (2026 test set)
 
@@ -49,13 +49,7 @@ Two public sources were used: the Vonter/india-cpcb-aqi mirror of CPCB 15-minute
 XGBoost has the lowest MAE at 5 of five horizons. MAE falls relative to persistence by 5.7% at +1 h, 17.5% at +6 h and 8.3% at +24 h. Tests below show whether the differences are statistically significant.
 
 ### 90% error range
-| Horizon | Coverage | Width (AQI points) | Winkler |
-|---|---|---|---|
-| +1 h | 0.915 | 8.0 | 17.3 |
-| +3 h | 0.909 | 19.4 | 35.9 |
-| +6 h | 0.908 | 34.2 | 57.0 |
-| +12 h | 0.909 | 56.9 | 89.9 |
-| +24 h | 0.909 | 93.3 | 142.7 |
+| Horizon | Coverage | Mean width | Winkler |\n|---|---|---|---|\n| +1 h | 0.915 | 8.0 | 17.3 |\n| +3 h | 0.909 | 19.4 | 35.9 |\n| +6 h | 0.908 | 34.2 | 57.0 |\n| +12 h | 0.909 | 56.9 | 89.9 |\n| +24 h | 0.909 | 93.3 | 142.7 |
 
 Mean coverage is 0.910 (nominal 0.90).
 
@@ -99,22 +93,22 @@ Mean coverage is 0.910 (nominal 0.90).
 | +24 h | 14.52 | 15.84 | 27.89 | 0.583 | 0.912 | 68.6 |
 
 ### Spike intelligence
-The Gaussian anomaly detector flags unusual readings above the 98th percentile of 2025 held-out scores (threshold 36.45). Against the heuristic reference on 2026 data, agreement is: precision 0.140, recall 0.374, F1 0.203. The panel contains 25,650 sustained pollution episodes (at least 6 consecutive hours at AQI ≥201).
+The Gaussian anomaly detector flags unusual readings with a 2025-calibrated threshold of 36.450. Against the heuristic reference on 2026 data, agreement is: precision 0.140, recall 0.374, F1 0.203. The panel contains 25,650 sustained pollution episodes (at least 6 consecutive hours at AQI ≥201).
 
 ### Feature importance
-For +6 h the largest XGBoost gain inputs are AQI 1 hour before origin, AQI 2 hours before origin, mean AQI over the last 6 hours and AQI change over the last 3 hours.
+Top XGBoost gain-share features for +6 h: AQI 1 hour before origin (40.6% gain), Mean AQI over the last 6 hours (27.6% gain), AQI 2 hours before origin (25.3% gain), AQI 3 hours before origin (2.8% gain), Mean PM2.5 over the last 24 hours (0.4% gain), AQI change over the last 3 hours (0.3% gain).
 
 ## 6. Application
-The public Streamlit app is made for everyone: no sidebar clutter, a live AQI card, a 24-hour live outlook, a live map of major cities, and a Plan My Day page for cleaner outdoor hours. Live values use the free Open-Meteo air-quality API (CAMS model) converted to CPCB AQI, with a fallback to the saved CPCB snapshot. A small "For developers & researchers" section links to technical pages (model performance, forecast lab, station explorer, historical analysis, spike intelligence, research planner and data sources) that use the saved snapshot (latest AQI 30 November 2026, 23:00 IST).
+The Streamlit app reads only saved artefacts: a national map with real coordinates, forecast trajectory with 90% error ranges and feature importance, station explorer, spike intelligence, historical analysis, a safer-time planner, model performance and data sources. The public pages show live modelled air quality (Open-Meteo, no key) and fall back to the saved CPCB snapshot (latest AQI 30 November 2026, 23:00 IST) when the internet is unavailable.
 
 ## 7. Reproducibility and checks
-- One command rebuilds data, features, models, anomaly scores and explanations: `python -m nimbora.cli all`.
+- One command rebuilds data, features, models, anomaly scores and feature importance: `python -m nimbora.cli all`.
 - Unit tests cover data validation, feature construction, temporal leakage, prediction helpers and anomaly scoring.
 - The notebook runs end to end and reads the saved artefacts.
 - The paper (LaTeX and Markdown) is generated from the same metric files.
 
 ## 8. Limitations
-Station-level data do not measure personal exposure. The coverage rule excludes poorly covered and new stations. Only one dataset snapshot and one test year are available. Geographic holdouts stay within the same network and AQI method. The 90% error range assumes a similar error spread in future data and may drift under seasonal shift. Anomaly labels are not available, so the detector is evaluated only against a heuristic reference. Feature importance and ablations are not causal. Live public values come from a model at station coordinates and are not official CPCB readings.
+Station-level data do not measure personal exposure. The coverage rule excludes poorly covered and new stations. Only one dataset snapshot and one test year are available. Geographic holdouts stay within the same network and AQI method. The 90% error range assumes 2025 validation errors represent 2026 errors and may drift under seasonal shift. Anomaly labels are not available, so the detector is evaluated only against a heuristic reference. Feature importance and ablations are not causal.
 
 ## 9. Conclusion
-Nimbora delivers a complete, reproducible national benchmark and system for short-term AQI and PM2.5 forecasting in India, with evidence on chronological accuracy, calibrated uncertainty, geographic transfer, missing-data robustness, episode errors, anomaly screening and explainability, together with a research paper and an interactive dashboard.
+Nimbora delivers a complete, reproducible national benchmark and system for short-term AQI and PM2.5 forecasting in India, with evidence on chronological accuracy, calibrated uncertainty, geographic transfer, missing-data robustness, episode errors, anomaly screening and feature importance, together with a research paper and an interactive dashboard.

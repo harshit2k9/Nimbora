@@ -11,7 +11,7 @@
 | Data pipeline | `src/nimbora/data/` | Downloads public CPCB-derived data, selects stations by a coverage rule, validates and builds an hourly IST panel |
 | Features | `src/nimbora/features/` | Builds 62 leakage-safe causal features per station-hour |
 | Models | `src/nimbora/models/` | Linear Regression, Random Forest and XGBoost (one model per horizon), simple baselines, a 90% error range, and Gaussian anomaly detection - all from the Coursera ML Specialization |
-| Research analysis | `src/nimbora/explainability/` | Optional offline research analysis (not used by the app) |
+| Feature importance | `src/nimbora/models/importance.py` | Built-in XGBoost gain importance for the +6 h and +24 h models |
 | App | `app/` | Public Streamlit app with live air quality, a 24-hour outlook and a planner; technical tools are inside a small "For developers & researchers" section |
 | Notebook | `notebooks/Nimbora_Complete_Analysis.ipynb` | End-to-end walkthrough: data → models → evaluation → figures |
 | Research paper | `paper/` | IEEE-style LaTeX source, PDF and Markdown version |
@@ -59,7 +59,7 @@ Recommended window size is a desktop browser (the map and charts use full width)
 
 ## Free deployment (slim app bundle)
 
-The folder `deploy/` is a self-contained bundle for free hosting: public app code (incl. live data), runtime `nimbora` package, saved XGBoost point models, compact app tables, last-9-day feature rows (no 1.2 GB `features.parquet` needed), yearly slim history files and `.streamlit/config.toml`. It has 82 files and is about 258 MB; the largest file is 43.4 MB.
+The folder `deploy/` is a self-contained bundle for free hosting: public app code (incl. live data), runtime `nimbora` package, saved XGBoost point models, compact app tables, last-9-day feature rows (no 1.2 GB `features.parquet` needed), yearly slim history files and `.streamlit/config.toml`. It has 84 files and is about 258 MB; the largest file is 43.4 MB.
 
 - **Streamlit Community Cloud (free):** on `harshit2k9/Nimbora`, branch `main`, main file `deploy/app/streamlit_app.py` (Python 3.12). Merge the update into `main` and Streamlit Cloud rebuilds the live app automatically; no secrets are needed.
 - **Freebuff Sites** cannot run this bundle: it hosts static files and JavaScript/WASM only, not a Python server.
@@ -70,7 +70,7 @@ Full steps, bundle contents and the rebuild command (`python scripts/build_app_b
 ## Reproducing the pipeline
 
 ```bash
-python -m nimbora.cli all          # acquire → validate → panel → features → train → anomaly → explain
+python -m nimbora.cli all          # acquire → validate → panel → features → train → anomaly → importance
 python -m nimbora.app_assets       # build the app's latest-state, anomaly-event and high-pollution tables
 python -m pytest -q                # unit tests (validation, features, leakage, prediction, anomaly)
 python scripts/build_notebook.py   # regenerate the notebook (then execute with Jupyter)
@@ -78,7 +78,7 @@ python scripts/make_paper_figures.py && python scripts/build_paper.py
 python scripts/build_app_bundle.py # rebuild the slim deploy/ bundle for free hosting
 ```
 
-Individual stages: `acquire`, `validate`, `panel`, `features`, `train`, `anomaly`, `explain`. For `train`, `--stages temporal,geographic,ablation,pm25,robustness` selects subsets and `--force` retrains.
+Individual stages: `acquire`, `validate`, `panel`, `features`, `train`, `anomaly`, `importance`. For `train`, `--stages temporal,geographic,ablation,pm25,robustness` selects subsets and `--force` retrains.
 
 Requirements: Python 3.12, about 6 GB of free disk space for intermediate data, and a machine with 8 GB+ RAM for feature building and training. Training all models takes about one hour on a 2-core machine; every stage writes intermediate artefacts so it can be resumed.
 

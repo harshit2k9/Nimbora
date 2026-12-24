@@ -310,9 +310,6 @@ def run_anomaly(cfg: dict | None = None, force: bool = False) -> dict:
         },
     }
     (metrics_dir / "anomaly_eval.json").write_text(json.dumps(summary, indent=2, default=str), encoding="utf-8")
-    old_joblib = models_dir / "isolation_forest.joblib"
-    if old_joblib.exists():
-        old_joblib.unlink()
     joblib.dump({"model": gauss, "station_stats": station_stats, "cont_features": cont_feats,
                  "features": ANOMALY_FEATURES},
                 models_dir / "gaussian_anomaly.joblib", compress=3)

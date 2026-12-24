@@ -31,13 +31,13 @@ The app cannot train models when it starts. So a **slim app bundle** is built an
 | `deploy/data/processed/app_*.parquet`, `pollution_episodes.parquet`, `eval/` | latest state, anomaly events, episodes, per-station errors and test predictions (+6 h) | about 20 MB |
 | `deploy/models/forecasting/aqi/exp_temporal/` | XGBoost point models and metadata | about 85 MB |
 | `deploy/models/forecasting/pm25/exp_temporal/` | XGBoost PM2.5 point models and metadata | about 20 MB |
-| `deploy/reports/` | metrics CSVs/JSONs and data-quality report (no SHAP files) | under 1 MB |
+| `deploy/reports/` | metrics CSVs/JSONs and data-quality report | under 1 MB |
 
-The rebuilt bundle has 82 files and is about 258 MB. Every file is under 50 MB; the largest file
+The rebuilt bundle has 84 files and is about 258 MB. Every file is under 50 MB; the largest file
 is 43.4 MB (well under GitHub's 100 MB limit), so no Git LFS is needed.
 
 It does **not** include `features.parquet` (1.2 GB), raw bulk data, the Gaussian anomaly joblib,
-Random Forest / Linear Regression models, quantile models, or the anomaly parquet.
+Random Forest / Linear Regression models, or the anomaly parquet.
 
 ### Code changes that make the bundle work
 
@@ -51,8 +51,8 @@ Random Forest / Linear Regression models, quantile models, or the anomaly parque
 - Each app file appends the project root to `sys.path`, so the bundle's top-level `nimbora/`
   package is found when the app runs from the bundle folder.
 - The Model Performance page uses the slim `test_predictions_h6.parquet` (7 columns) in the bundle.
-- The app reads the 90% error range from `split_q` in the model metadata. Quantile (CQR) models
-  are no longer copied or loaded.
+- The app reads the 90% error range from `error_q90` in the model metadata. Forecasts use only
+  the point XGBoost models.
 - The research pipeline uses only algorithms from the Coursera Machine Learning Specialization:
   Linear Regression, Random Forest and XGBoost for forecasting, and Gaussian (normal-distribution)
   anomaly detection for spikes. Feature importance is XGBoost's built-in gain.
@@ -127,7 +127,7 @@ these flags.
 
 ## Verification done for this bundle
 
-- Built with `python scripts/build_app_bundle.py`: 82 files, 257.5 MB, largest file 43.4 MB.
+- Built with `python scripts/build_app_bundle.py`: 84 files, 257.7 MB, largest file 43.4 MB.
 - Started from the repository root with main file `deploy/app/streamlit_app.py` (same setup as
   Streamlit Cloud, Python 3.12, clean virtual environment without the editable package).
 - Browser checks: home page loaded live Open-Meteo data (Delhi, updated 24 Dec 2026 11:30 IST,

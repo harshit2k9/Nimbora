@@ -80,15 +80,15 @@ evaluation. A more complex model is only used where it improves validation perfo
 ## 6. Error range
 
 - **90% error range:** the forecast plus/minus Q, where Q is the 90th percentile of absolute
-  errors on the 2025 validation year (the same quantity as a symmetric split-conformal band).
-  This is simple validation-error accounting, not a separate machine-learning algorithm.
+  errors on the 2025 validation year, with the finite-sample (n+1) correction. This is simple
+  validation-error accounting, not a separate machine-learning algorithm.
 - **Evaluation:** empirical coverage, mean width, Winkler score (α = 0.10) on the 2026 test set;
   target coverage 0.90.
 - **Observed result:** coverage is about 0.91 at all horizons; at +6 h the mean width is 34.2 AQI
   points and the Winkler score is 57.0. PM2.5 uses the same symmetric error range.
-- **Algorithm scope:** quantile XGBoost models (CQR) were part of the original research
-  comparison, but the app does not load or use them. Forecasting uses only Linear Regression,
-  Random Forest and XGBoost; anomaly detection uses Gaussian anomaly detection.
+- **Algorithm scope:** forecasting uses only Linear Regression, Random Forest and XGBoost;
+  anomaly detection uses Gaussian anomaly detection; feature importance uses the built-in
+  XGBoost gain.
 
 ## 7. Statistical comparisons
 
@@ -133,9 +133,8 @@ Random Forest and Linear Regression vs persistence.
 
 The app shows the built-in XGBoost gain importance for each horizon model: total gain per input
 split by the summed gain of all splits. This is a standard tree-ensemble output and needs no
-external explanation library. It describes model behaviour, not physical causation. An optional
-offline research analysis script (`nimbora.explainability`) is kept for the paper but is not
-used by the app, the models or the model selection.
+external explanation library. It describes model behaviour, not physical causation. The
+`importance` pipeline stage writes `reports/metrics/feature_importance_h{6,24}.csv`.
 
 ## 11. Reproducibility
 
@@ -143,4 +142,4 @@ used by the app, the models or the model selection.
 - Bulk source files are downloaded only if missing; SHA-256 checksums are stored in
   `data/raw/source_metadata.json`.
 - Run order: `python -m nimbora.cli acquire`, `validate`, `panel`, `features`, `train`,
-  `anomaly`, `explain`, then `python -m nimbora.app_assets`.
+  `anomaly`, `importance`, then `python -m nimbora.app_assets`.

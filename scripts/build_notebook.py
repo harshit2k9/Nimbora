@@ -28,15 +28,15 @@ cells.append(md("""
 This notebook is the reproducible analytical record of the Nimbora project. It loads the artefacts produced by the
 `nimbora` pipeline (`src/nimbora/`), walks through data quality, exploratory analysis, leakage-safe feature engineering,
 chronological and geographic validation, model comparison, uncertainty quantification, ablations, missing-data robustness,
-pollution-episode error analysis, Isolation Forest anomaly detection, SHAP explainability and a safer-time example.
+pollution-episode error analysis, Gaussian anomaly detection, XGBoost feature importance and a safer-time example.
 
 **Research questions**
 1. Can a national station-level model forecast CPCB AQI at 1-24 h horizons better than persistence, seasonal-naive and climatology baselines?
 2. Does it generalize to unseen monitoring stations and unseen cities?
 3. How robust is it when origin history is missing, and how accurate is it during high-pollution and rapid-change periods?
 4. Are the 90% prediction intervals calibrated?
-5. Which feature groups and model inputs drive forecast accuracy and individual predictions?
-6. Can a causal Isolation Forest detect unusual pollution behaviour, and how does it compare with a rule-based reference?
+5. Which feature groups and model inputs drive forecast accuracy, and which features have the most XGBoost gain importance?
+6. Can a causal Gaussian anomaly detector detect unusual pollution behaviour, and how does it compare with a rule-based reference?
 """))
 
 cells.append(md("""
@@ -53,7 +53,7 @@ import matplotlib.pyplot as plt
 warnings.filterwarnings("ignore")
 %matplotlib inline
 
-import sklearn, xgboost, shap, polars
+import sklearn, xgboost, polars
 from nimbora.utils.config import load_config, resolve
 from nimbora.features.build_features import FEATURE_COLUMNS, FEATURE_GROUPS, HUMAN_READABLE, build_station_features
 
@@ -61,7 +61,7 @@ CFG = load_config()
 SEED = int(CFG["project"]["random_seed"])
 np.random.seed(SEED)
 print("python:", sys.version.split()[0], "| polars:", polars.__version__, "| pandas:", pd.__version__,
-      "| numpy:", np.__version__, "| scikit-learn:", sklearn.__version__, "| xgboost:", xgboost.__version__, "| shap:", shap.__version__)
+      "| numpy:", np.__version__, "| scikit-learn:", sklearn.__version__, "| xgboost:", xgboost.__version__)
 print("seed:", SEED, "| horizons:", CFG["features"]["horizons"])
 RAW = resolve(CFG["data"]["raw_dir"]); INTERIM = resolve(CFG["data"]["interim_dir"])
 PROCESSED = resolve(CFG["data"]["processed_dir"]); METRICS = resolve(CFG["paths"]["metrics_dir"])
@@ -190,8 +190,8 @@ meta_t = json.loads((resolve(CFG["paths"]["models_dir"]) / "forecasting/aqi/exp_
 rows = []
 for h, info in meta_t["horizons"].items():
     rows.append({"horizon_h": int(h), "n_train_rows": info["n_train_rows"], "n_test_rows": info["n_test_rows"],
-                 "xgb_best_iteration": info["best_iteration"], "cqr_q": round(info["conformal"]["cqr_q"], 2),
-                 "split_conformal_q": round(info["split_q"], 2), "trained_utc": info["trained_utc"]})
+                 "xgb_best_iteration": info["best_iteration"], "error_q90": round(info["error_q90"], 2),
+                 "trained_utc": info["trained_utc"]})
 display(pd.DataFrame(rows).sort_values("horizon_h"))
 print("Chronological split (IST): train 2023-01-01..2024-12-31 | validation 2025-01-01..2025-12-31 | test 2026-01-01..2026-11-30")
 print("Embargo: origins require t + h <= split end, so targets never cross into the next split.")
@@ -222,15 +222,15 @@ display(val.pivot_table(index="model", columns="horizon", values="mae").round(2)
 display(pd.read_csv(METRICS / "hyperparameter_search.csv").round(3))
 """))
 
-cells.append(md("## 7. Uncertainty quantification: CQR vs split conformal intervals"))
+cells.append(md("## 7. Uncertainty quantification: 90% error range from validation errors"))
 cells.append(code("""
 im = pd.read_csv(METRICS / "interval_metrics.csv")
 display(im.sort_values(["horizon","method"]).round(3))
+d = im[im["method"] == "error_range"].sort_values("horizon")
 fig, ax = plt.subplots(1, 2, figsize=(11, 3.5))
-for m, d in im.groupby("method"):
-    d = d.sort_values("horizon"); ax[0].plot(d["horizon"], d["coverage"], marker="o", label=m); ax[1].plot(d["horizon"], d["mean_width"], marker="o", label=m)
-ax[0].axhline(0.90, ls="--", c="k"); ax[0].set_title("Empirical coverage (target 0.90)"); ax[0].set_xlabel("Horizon (h)"); ax[0].set_ylabel("Coverage"); ax[0].legend()
-ax[1].set_title("Mean interval width"); ax[1].set_xlabel("Horizon (h)"); ax[1].set_ylabel("AQI points"); ax[1].legend()
+ax[0].plot(d["horizon"], d["coverage"], marker="o"); ax[1].plot(d["horizon"], d["mean_width"], marker="o")
+ax[0].axhline(0.90, ls="--", c="k"); ax[0].set_title("Empirical coverage (target 0.90)"); ax[0].set_xlabel("Horizon (h)"); ax[0].set_ylabel("Coverage")
+ax[1].set_title("Mean error-range width"); ax[1].set_xlabel("Horizon (h)"); ax[1].set_ylabel("AQI points")
 plt.tight_layout(); plt.savefig(FIG / "nb_intervals.png", dpi=130); plt.show()
 dm = pd.read_csv(METRICS / "dm_tests.csv")
 display(dm[(dm["model_a"]=="xgboost") & (dm["loss"]=="absolute")][["horizon","model_b","dm_stat","p_value","n"]].round(4))
@@ -292,10 +292,11 @@ plt.tight_layout(); plt.savefig(FIG / "nb_residuals.png", dpi=130); plt.show()
 print("residual mean:", round(tp["resid"].mean(), 3), "| residual std:", round(tp["resid"].std(), 3))
 """))
 
-cells.append(md("## 12. Pollution Spike Intelligence: Isolation Forest anomaly detection"))
+cells.append(md("## 12. Pollution Spike Intelligence: Gaussian anomaly detection"))
 cells.append(code("""
 an_meta = json.loads((METRICS / "anomaly_eval.json").read_text())
 print("model:", an_meta["model"], "| contamination:", an_meta["contamination"], "| features:", an_meta["features"])
+print("algorithm:", an_meta["algorithm"])
 print("thresholds:", {k: round(v, 4) for k, v in an_meta["thresholds"].items()})
 print("heuristic reference eval (2026):", an_meta["heuristic_reference_eval_2026"])
 print("episode rule:", an_meta["episode_rule"])
@@ -316,18 +317,18 @@ print("sustained episodes (>=6h at AQI>=201):", len(eps), "| states:", eps["Stat
 display(eps.sort_values("peak_aqi", ascending=False)[["Station Name","State","City","start","end","duration_h","peak_aqi","mean_aqi"]].head(6).round(1))
 """))
 
-cells.append(md("## 13. Explainability: global and local SHAP explanations"))
+cells.append(md("## 13. Feature importance: XGBoost gain (+6 h and +24 h)"))
 cells.append(code("""
-shap6 = pd.read_csv(METRICS / "shap_global_h6.csv")
-display(shap6.head(15))
+fi6 = pd.read_csv(METRICS / "feature_importance_h6.csv")
+fi24 = pd.read_csv(METRICS / "feature_importance_h24.csv")
+print("Top 10 features by XGBoost gain share, +6 h:")
+display(fi6.head(10).round(4))
 fig, ax = plt.subplots(figsize=(8, 4.5))
-top = shap6.head(15).iloc[::-1]
-ax.barh(top["label"], top["mean_abs_shap"], color="#2a6f97"); ax.set_xlabel("Mean |SHAP value| (AQI points)"); ax.set_title("Global feature importance, +6 h (2026 test sample)")
-plt.tight_layout(); plt.savefig(FIG / "nb_shap_global.png", dpi=130); plt.show()
-loc = json.loads((METRICS / "local_explanation_h6.json").read_text())
-print("Local example:", loc["station_id"], loc["ts"], "| observed AQI:", loc["observed_target"], "| base value:", loc["base_value"])
-print("Top positive contributors:"); [print("  ", c["label"], "=", c["value"], "->", c["shap"]) for c in loc["top_positive"][:4]]
-print("Top negative contributors:"); [print("  ", c["label"], "=", c["value"], "->", c["shap"]) for c in loc["top_negative"][:4]]
+top = fi6.head(15).iloc[::-1]
+ax.barh(top["label"], top["share"] * 100, color="#2a6f97"); ax.set_xlabel("Gain share (%)"); ax.set_title("XGBoost feature importance, +6 h")
+plt.tight_layout(); plt.savefig(FIG / "nb_feature_importance.png", dpi=130); plt.show()
+print("Top 10 features by XGBoost gain share, +24 h:")
+display(fi24.head(10).round(4))
 """))
 
 cells.append(md("## 14. Example: forecast trajectory and safer-time window ranking from saved models"))
@@ -363,9 +364,9 @@ cells.append(md("""
 - Evaluation is station-level; it does not establish street-level or personal exposure.
 - Station selection requires high AQI coverage in every year; low-coverage and newly commissioned stations are excluded.
 - Geographic holdouts test transfer to unseen stations/cities within the same CPCB network and methodology.
-- Conformal intervals assume exchangeability of calibration (2025) and test (2026) data; empirical coverage is reported.
+- The 90% error range assumes 2025 validation errors represent 2026 errors; empirical coverage is reported.
 - Anomaly detection is unsupervised and evaluated against a rule-based heuristic reference, not incident labels.
-- SHAP attributions describe model behaviour, not physical causation.
+- XGBoost gain importance describes model behaviour, not physical causation.
 - Safer-time windows are relative comparisons among forecast windows, not a guarantee of safety and not medical advice.
 
 All artefacts (models, metrics, figures, data-quality reports, model card, methodology and research paper) are saved in the

@@ -10,7 +10,7 @@ The bundle in ``deploy/`` contains only what the Streamlit app reads at runtime:
 * Streamlit theme/navigation config (``.streamlit/config.toml``)
 
 It does NOT contain the raw bulk data, the full feature matrix, the Gaussian anomaly joblib,
-Random Forest / Linear Regression models, quantile models, or the anomaly parquet.
+Random Forest / Linear Regression models, or the anomaly parquet.
 
 Usage:
     python scripts/build_app_bundle.py            # build deploy/
@@ -163,7 +163,7 @@ def _copy_models() -> None:
         dst = DEPLOY / "models" / "forecasting" / target / exp
         dst.mkdir(parents=True, exist_ok=True)
         for f in sorted(src.glob("*.json")):
-            # Only the point XGBoost models are used at runtime (no quantile / CQR models).
+            # Only the point XGBoost models are used at runtime.
             if f.name == "metadata.json" or re.fullmatch(r"xgb_h\d+\.json", f.name):
                 _copy(f, dst / f.name)
 
@@ -197,7 +197,7 @@ def main() -> None:
     _copy_models()
 
     for p in sorted((ROOT / "reports" / "metrics").glob("*")):
-        if p.suffix.lower() in (".csv", ".json") and not p.name.startswith(("shap_", "local_explanation_")):
+        if p.suffix.lower() in (".csv", ".json"):
             _copy(p, DEPLOY / "reports" / "metrics" / p.name)
     _copy(ROOT / "reports" / "data_quality" / "data_quality_report.json",
           DEPLOY / "reports" / "data_quality" / "data_quality_report.json")

@@ -74,7 +74,7 @@ With millions of test rows, even tiny differences are statistically significant.
 It is the forecast plus/minus Q, where Q is the 90th percentile of absolute errors on the 2025 validation year. It is simple error accounting, not a separate machine-learning algorithm. On 2026 it covers about 91% of observations at every horizon (for example at +6 h: coverage 0.908, mean width 34.2 AQI points, Winkler 57.0).
 
 **Q22. Why is coverage not exactly 90%?**
-Conformal guarantees hold under exchangeability between calibration (2025) and test (2026). Pollution regimes differ between years, so coverage can be slightly above or below 0.90; we report it rather than post-hoc adjust thresholds on test data.
+The range assumes that 2025 validation errors are representative of 2026 test errors. Pollution regimes differ between years, so coverage can be slightly above or below 0.90; we report it rather than post-hoc adjust thresholds on test data.
 
 **Q23. What do the geographic holdouts show?**
 The model keeps a clear advantage over persistence and climatology on unseen stations and cities, using only each station's own history, co-located weather features and static coordinates, but accuracy is lower than for seen stations, and intervals calibrated on seen stations show some coverage drift. This is a realistic estimate of deploying to a newly commissioned monitor.

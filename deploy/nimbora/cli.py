@@ -10,7 +10,7 @@ log = get_logger("nimbora.cli")
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="nimbora", description="Nimbora research pipeline")
-    p.add_argument("stage", choices=["acquire", "validate", "panel", "features", "train", "anomaly", "explain", "all"])
+    p.add_argument("stage", choices=["acquire", "validate", "panel", "features", "train", "anomaly", "importance", "all"])
     p.add_argument("--stages", default="", help="comma-separated training stages for 'train'")
     p.add_argument("--force", action="store_true", help="retrain models even if artefacts exist")
     args = p.parse_args(argv)
@@ -34,9 +34,9 @@ def main(argv: list[str] | None = None) -> None:
     if args.stage in ("anomaly", "all"):
         from nimbora.models.anomaly import run_anomaly
         run_anomaly(force=args.force)
-    if args.stage in ("explain", "all"):
-        from nimbora.explainability.explain import run_explain
-        run_explain(force=args.force)
+    if args.stage in ("importance", "all"):
+        from nimbora.models.importance import run_importance
+        run_importance()
 
 
 if __name__ == "__main__":

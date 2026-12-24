@@ -99,7 +99,7 @@ Columns: `station_id`, `start`, `end`, `duration_h`, `peak_aqi`, `mean_aqi`, sta
 | File | Contents |
 |---|---|
 | `temporal_metrics.csv` | MAE, RMSE, R², MAPE, n by horizon, model and split (val 2025, test 2026) |
-| `interval_metrics.csv` | 90% error-range coverage, mean width and Winkler score (`split_conformal` row is the 90% error range used by the app; `cqr` is an earlier research comparison) |
+| `interval_metrics.csv` | 90% error-range coverage, mean width and Winkler score (`method = error_range`) |
 | `dm_tests.csv` | Diebold-Mariano statistic and p-value for pairwise model comparisons |
 | `episode_analysis.csv` | Error by target category, rapid rise, input staleness and season |
 | `geographic_metrics.csv` | Unseen-station and unseen-city 2026 test metrics |
@@ -109,8 +109,7 @@ Columns: `station_id`, `start`, `end`, `duration_h`, `peak_aqi`, `mean_aqi`, sta
 | `robustness_metrics.csv` | Test error under artificial masking of origin AQI history |
 | `pm25_metrics.csv`, `pm25_interval_metrics.csv` | PM2.5 concentration forecasting results |
 | `hyperparameter_search.csv` | Validation MAE for candidate XGBoost configurations |
-| `shap_global_h{6,24}.csv` | Optional research analysis output (not used by the app) |
-| `local_explanation_h{6,24}.json` | Optional research analysis output (not used by the app) |
+| `feature_importance_h{6,24}.csv` | XGBoost gain importance (gain, share) for each feature |
 | `anomaly_eval.json` | Anomaly model configuration and heuristic-reference evaluation |
 | `holdouts.json` | Station IDs and cities held out for geographic evaluation |
 | `training_summary.json` | Features, feature groups, splits, selected XGBoost parameters |

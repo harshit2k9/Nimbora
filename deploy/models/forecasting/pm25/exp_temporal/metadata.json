@@ -68,35 +68,35 @@
   "horizons": {
     "1": {
       "best_iteration": 449,
-      "split_q": 13.687091827392578,
       "trained_utc": "2026-12-23T15:37:33.355647",
-      "unit": "ug/m3"
+      "unit": "ug/m3",
+      "error_q90": 13.687091827392578
     },
     "3": {
       "best_iteration": 449,
-      "split_q": 22.03573989868164,
       "trained_utc": "2026-12-23T15:38:58.000716",
-      "unit": "ug/m3"
+      "unit": "ug/m3",
+      "error_q90": 22.03573989868164
     },
     "6": {
       "best_iteration": 93,
-      "split_q": 35.522605895996094,
       "trained_utc": "2026-12-23T15:39:31.523127",
-      "unit": "ug/m3"
+      "unit": "ug/m3",
+      "error_q90": 35.522605895996094
     },
     "12": {
       "best_iteration": 110,
-      "split_q": 36.391761779785156,
       "trained_utc": "2026-12-23T15:40:12.996851",
-      "unit": "ug/m3"
+      "unit": "ug/m3",
+      "error_q90": 36.391761779785156
     },
     "24": {
       "best_iteration": 87,
-      "split_q": 34.2978401184082,
       "trained_utc": "2026-12-23T15:40:53.297654",
-      "unit": "ug/m3"
+      "unit": "ug/m3",
+      "error_q90": 34.2978401184082
     }
   },
   "unit": "ug/m3",
-  "note": "PM2.5 concentration forecasting uses XGBoost with split-conformal symmetric intervals."
+  "note": "PM2.5 concentration forecasting uses XGBoost with a 90% error range from validation errors."
 }

@@ -71,14 +71,13 @@ def fig_models():
 
 def fig_intervals():
     im = pd.read_csv(METRICS / "interval_metrics.csv")
+    d = im[im["method"] == "error_range"].sort_values("horizon")
     fig, ax = plt.subplots(1, 2, figsize=(3.4, 2.4))
-    for m, lab, c in [("cqr", "CQR", "#d62728"), ("split_conformal", "Split conformal", "#1f77b4")]:
-        d = im[im["method"] == m].sort_values("horizon")
-        ax[0].plot(d["horizon"], d["coverage"], marker="o", ms=3, color=c, label=lab)
-        ax[1].plot(d["horizon"], d["mean_width"], marker="o", ms=3, color=c, label=lab)
+    ax[0].plot(d["horizon"], d["coverage"], marker="o", ms=4, color="#1f77b4")
+    ax[1].plot(d["horizon"], d["mean_width"], marker="o", ms=4, color="#1f77b4")
     ax[0].axhline(0.90, ls="--", c="k", lw=0.8); ax[0].set_ylim(0.5, 1.0)
-    ax[0].set_xlabel("Horizon (h)"); ax[0].set_ylabel("Coverage"); ax[0].set_title("(a) Empirical coverage"); ax[0].legend(frameon=False)
-    ax[1].set_xlabel("Horizon (h)"); ax[1].set_ylabel("Mean width (AQI)"); ax[1].set_title("(b) Interval width")
+    ax[0].set_xlabel("Horizon (h)"); ax[0].set_ylabel("Coverage"); ax[0].set_title("(a) Empirical coverage")
+    ax[1].set_xlabel("Horizon (h)"); ax[1].set_ylabel("Mean width (AQI)"); ax[1].set_title("(b) Error range width")
     for a in ax:
         a.set_xticks([1, 3, 6, 12, 24])
     fig.tight_layout(); fig.savefig(OUT / "fig_intervals.pdf"); plt.close(fig)
@@ -160,20 +159,12 @@ def fig_error_strata():
     fig.tight_layout(); fig.savefig(OUT / "fig_error_strata.pdf"); plt.close(fig)
 
 
-def fig_shap():
-    sh = pd.read_csv(METRICS / "shap_global_h6.csv").head(15)
-    loc = json.loads((METRICS / "local_explanation_h6.json").read_text())
-    fig, ax = plt.subplots(1, 2, figsize=(7.16, 2.7))
-    top = sh.iloc[::-1]
-    ax[0].barh(top["label"], top["mean_abs_shap"], color="#2a6f97")
-    ax[0].set_xlabel("Mean |SHAP value| (AQI points)"); ax[0].set_title("(a) Global importance (+6 h)")
-    contrib = loc["top_positive"][:6] + loc["top_negative"][:6]
-    contrib = sorted(contrib, key=lambda c: abs(c["shap"]))[-10:]
-    ax[1].barh([c["label"] for c in contrib], [c["shap"] for c in contrib],
-               color=["#d62728" if c["shap"] > 0 else "#1f77b4" for c in contrib])
-    ax[1].set_xlabel("SHAP contribution (AQI points)")
-    ax[1].set_title(f"(b) Local example: {loc['station_id']} at {str(loc['ts'])[:13]}")
-    fig.tight_layout(); fig.savefig(OUT / "fig_shap.pdf"); plt.close(fig)
+def fig_importance():
+    fi = pd.read_csv(METRICS / "feature_importance_h6.csv").head(15).iloc[::-1]
+    fig, ax = plt.subplots(figsize=(3.4, 3.0))
+    ax.barh(fi["label"], fi["share"] * 100, color="#2a6f97")
+    ax.set_xlabel("Gain share (%)"); ax.set_title("XGBoost feature importance (+6 h)")
+    fig.tight_layout(); fig.savefig(OUT / "fig_importance.pdf"); plt.close(fig)
 
 
 def fig_anomaly():
@@ -232,7 +223,7 @@ def fig_forecast_example():
 
 def main():
     fig_dataset(); fig_models(); fig_intervals(); fig_residuals(); fig_generalization()
-    fig_ablation_robustness(); fig_error_strata(); fig_shap(); fig_anomaly(); fig_forecast_example()
+    fig_ablation_robustness(); fig_error_strata(); fig_importance(); fig_anomaly(); fig_forecast_example()
     print("figures written to", OUT)
 
 
