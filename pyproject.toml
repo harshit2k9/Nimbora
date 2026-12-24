@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nimbora"
+version = "1.0.0"
+description = "Nimbora: nationwide air-quality forecasting, spike intelligence and explainability for India."
+requires-python = ">=3.11"
+dependencies = [
+    "pandas",
+    "numpy",
+    "pyarrow",
+    "polars",
+    "scikit-learn",
+    "xgboost",
+    "shap",
+    "plotly",
+    "streamlit",
+    "PyYAML",
+    "joblib",
+    "requests",
+    "matplotlib",
+    "scipy",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

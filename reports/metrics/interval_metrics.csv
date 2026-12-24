@@ -1,0 +1,11 @@
+target,horizon,method,n,coverage,mean_width,winkler
+aqi,1,cqr,2538046,0.9124,52.992,56.079
+aqi,1,split_conformal,2538046,0.9148,8.02,17.346
+aqi,3,cqr,2537398,0.912,55.422,61.227
+aqi,3,split_conformal,2537398,0.9092,19.398,35.89
+aqi,6,cqr,2536425,0.9113,61.033,70.233
+aqi,6,split_conformal,2536425,0.9083,34.159,57.004
+aqi,12,cqr,2534474,0.9101,73.962,89.19
+aqi,12,split_conformal,2534474,0.909,56.942,89.945
+aqi,24,cqr,2530580,0.9105,116.076,137.298
+aqi,24,split_conformal,2530580,0.9087,93.271,142.69

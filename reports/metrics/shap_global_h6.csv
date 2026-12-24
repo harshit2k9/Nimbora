@@ -1,0 +1,63 @@
+feature,label,mean_abs_shap
+aqi_lag_1,AQI 1 hour before origin,24.7675
+aqi_roll_mean_6,Mean AQI over the last 6 hours,8.552
+aqi_lag_2,AQI 2 hours before origin,6.9218
+aqi_diff_1,AQI change over the last hour,2.9548
+aqi_diff_3,AQI change over the last 3 hours,2.0908
+pm10_cur,Latest PM10 (ug/m3),1.9707
+pm10_roll_mean_24,Mean PM10 over the last 24 hours,1.9014
+pm25_lag_3,PM2.5 3 hours before origin,1.6971
+aqi_roll_mean_72,Mean AQI over the last 72 hours,1.5218
+aqi_lag_3,AQI 3 hours before origin,1.4395
+pm25_cur,Latest PM2.5 (ug/m3),1.0912
+aqi_lag_12,AQI 12 hours before origin,0.7791
+pm25_roll_mean_24,Mean PM2.5 over the last 24 hours,0.758
+aqi_roll_mean_24,Mean AQI over the last 24 hours,0.7439
+latitude,Station latitude,0.7351
+o3_roll_mean_24,Mean ozone over the last 24 hours,0.7325
+pm10_lag_1,PM10 1 hour before origin,0.6872
+aqi_roll_min_24,Lowest AQI over the last 24 hours,0.6608
+doy_cos,Day of year (cosine),0.6116
+aqi_lag_6,AQI 6 hours before origin,0.6093
+hour_cos,Hour of day (cosine),0.6017
+aqi_diff_6,AQI change over the last 6 hours,0.5406
+aqi_roll_mean_12,Mean AQI over the last 12 hours,0.5306
+aqi_lag_24,AQI 24 hours before origin,0.4947
+ws_cur,Wind speed (m/s),0.397
+aqi_roll_std_24,AQI variability over the last 24 hours,0.3702
+longitude,Station longitude,0.3623
+rh_cur,Relative humidity (%),0.3396
+aqi_roll_max_24,Highest AQI over the last 24 hours,0.3367
+pm25_roll_mean_72,Mean PM2.5 over the last 72 hours,0.2664
+doy_sin,Day of year (sine),0.2606
+pm10_lag_24,PM10 24 hours before origin,0.2538
+no2_cur,Latest NO2 (ug/m3),0.2532
+pm25_pm10_ratio,PM2.5 to PM10 ratio,0.241
+hour_sin,Hour of day (sine),0.2382
+aqi_diff_24,AQI change over the last 24 hours,0.2353
+co_cur,Latest CO (mg/m3),0.1984
+ws_roll_mean_24,Mean wind speed over the last 24 hours,0.1941
+o3_cur,Latest ozone (ug/m3),0.178
+pm25_lag_1,PM2.5 1 hour before origin,0.1702
+pm25_lag_24,PM2.5 24 hours before origin,0.1684
+no2_roll_mean_24,Mean NO2 over the last 24 hours,0.149
+at_roll_mean_24,Mean temperature over the last 24 hours,0.1373
+month_cos,Month of year (cosine),0.1211
+dow_sin,Day of week (sine),0.0976
+rh_roll_mean_24,Mean humidity over the last 24 hours,0.0938
+rf_roll_sum_6,Rainfall over the last 6 hours (mm),0.0885
+so2_cur,Latest SO2 (ug/m3),0.0881
+nh3_cur,Latest NH3 (ug/m3),0.0834
+no2_lag_1,NO2 1 hour before origin,0.0794
+at_cur,Air temperature (C),0.0602
+wd_sin,Wind direction (sine component),0.0602
+dow_cos,Day of week (cosine),0.0599
+aqi_obs_frac_72,Fraction of observed AQI hours in the last 72 hours,0.0581
+pm25_obs_frac_24,Fraction of observed PM2.5 hours in the last 24 hours,0.0561
+month_sin,Month of year (sine),0.0528
+wd_cos,Wind direction (cosine component),0.0517
+rf_cur,Rainfall in the last hour (mm),0.0389
+aqi_obs_frac_24,Fraction of observed AQI hours in the last 24 hours,0.034
+aqi_age_h,Hours since the last observed AQI,0.0225
+weather_missing_frac_24,Fraction of hours with missing weather inputs (24 h),0.0204
+is_weekend,Weekend indicator,0.0129
