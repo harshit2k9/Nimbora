@@ -85,8 +85,8 @@ with medians fitted on training rows only).
 | aqi | Raw observed AQI at the hour (null if missing) |
 | aqi_filled | AQI after causal forward-fill (limit 3 h) used for scoring |
 | aqi_diff_3 | 3-hour AQI change |
-| score | Isolation Forest anomaly score (higher = more unusual) |
-| flag | True when score >= flag threshold (98th percentile of 2025 held-out scores from the forest fitted on 2023-2024; low/moderate/high severity) |
+| score | Gaussian anomaly score = negative log-likelihood (higher = more unusual) |
+| flag | True when score >= flag threshold (98th percentile of 2025 held-out scores of the Gaussian fitted on 2023-2024; low/moderate/high severity) |
 | severity | normal / low / moderate / high (thresholds from 2023-2024 score percentiles 98.0 / 99.5) |
 
 ## 7. `data/processed/pollution_episodes.parquet`
@@ -99,7 +99,7 @@ Columns: `station_id`, `start`, `end`, `duration_h`, `peak_aqi`, `mean_aqi`, sta
 | File | Contents |
 |---|---|
 | `temporal_metrics.csv` | MAE, RMSE, R², MAPE, n by horizon, model and split (val 2025, test 2026) |
-| `interval_metrics.csv` | 90% interval coverage, mean width and Winkler score (CQR, split conformal) |
+| `interval_metrics.csv` | 90% error-range coverage, mean width and Winkler score (`split_conformal` row is the 90% error range used by the app; `cqr` is an earlier research comparison) |
 | `dm_tests.csv` | Diebold-Mariano statistic and p-value for pairwise model comparisons |
 | `episode_analysis.csv` | Error by target category, rapid rise, input staleness and season |
 | `geographic_metrics.csv` | Unseen-station and unseen-city 2026 test metrics |
@@ -109,8 +109,8 @@ Columns: `station_id`, `start`, `end`, `duration_h`, `peak_aqi`, `mean_aqi`, sta
 | `robustness_metrics.csv` | Test error under artificial masking of origin AQI history |
 | `pm25_metrics.csv`, `pm25_interval_metrics.csv` | PM2.5 concentration forecasting results |
 | `hyperparameter_search.csv` | Validation MAE for candidate XGBoost configurations |
-| `shap_global_h{6,24}.csv` | Mean absolute SHAP value per feature |
-| `local_explanation_h{6,24}.json` | Local SHAP example |
+| `shap_global_h{6,24}.csv` | Optional research analysis output (not used by the app) |
+| `local_explanation_h{6,24}.json` | Optional research analysis output (not used by the app) |
 | `anomaly_eval.json` | Anomaly model configuration and heuristic-reference evaluation |
 | `holdouts.json` | Station IDs and cities held out for geographic evaluation |
 | `training_summary.json` | Features, feature groups, splits, selected XGBoost parameters |

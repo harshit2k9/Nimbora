@@ -24,18 +24,28 @@ st.caption("Project objective, data provenance, AQI methodology, model descripti
 st.markdown("""
 ### Project objective
 **Nimbora** (Intelligent Atmospheric Forecasting) is an end-to-end air-quality intelligence platform for India.
-It forecasts station-level AQI and PM2.5 at 1, 3, 6, 12 and 24 hour horizons, detects unusual pollution readings,
-explains model outputs, quantifies forecast uncertainty and ranks lower-pollution time windows within the forecast horizon.
+The public app shows live air quality and a 24-hour outlook for the chosen monitoring area. The research
+pipeline forecasts station-level AQI and PM2.5 at 1, 3, 6, 12 and 24 hour horizons, detects unusual
+pollution readings, quantifies forecast error and ranks lower-pollution time windows.
+
+### Algorithms used (Coursera Machine Learning Specialization)
+- **Linear Regression** (Course 1: Supervised Machine Learning) - baseline forecast model.
+- **Decision trees, Random Forest and XGBoost** (Course 2: Advanced Learning Algorithms) - AQI and PM2.5 forecasts, one model per horizon.
+- **Gaussian (normal-distribution) anomaly detection** (Course 3: Unsupervised Learning) - spike detection.
+
+No other machine-learning algorithm is used for prediction or anomaly detection. The 90% error range
+is simply the prediction plus/minus the 90th percentile of absolute errors on the 2025 validation year.
 
 ### System architecture (data flow)
 1. **Data acquisition** - download CPCB 15-minute station measurements and official hourly AQI reports for all India (2023-2026).
 2. **Data validation** - schema, duplicate, range, coordinate and coverage checks; data-quality report.
 3. **Cleaning** - 15-minute to hourly IST aggregation, merging year-boundary duplicates, complete hourly station grid.
 4. **Feature pipeline** - leakage-safe, per-station causal features (lags, rolling statistics, rate of change, pollutant, weather, calendar, static coordinates).
-5. **Training pipeline** - chronological split (2023-2024 train, 2025 validation, 2026 test), baselines + Linear Regression + Random Forest + XGBoost, one model per horizon, conformal uncertainty, geographic holdouts, ablations and missing-data robustness tests.
-6. **Anomaly pipeline** - Isolation Forest on causal pollution features with score calibration and sustained-episode analysis.
-7. **Explanation layer** - global and local SHAP explanations.
-8. **Application layer** - this Streamlit dashboard, loading the saved artefacts without retraining.
+5. **Training pipeline** - chronological split (2023-2024 train, 2025 validation, 2026 test), baselines + Linear Regression + Random Forest + XGBoost, one model per horizon, 90% error range, geographic holdouts, ablations and missing-data robustness tests.
+6. **Anomaly pipeline** - Gaussian anomaly detection on causal pollution features with score calibration and sustained-episode analysis.
+7. **Feature importance** - built-in XGBoost gain importance.
+8. **Live public layer** - Open-Meteo air-quality data (CAMS model, free, no key) converted to CPCB AQI for the live home page and planner.
+9. **Application layer** - this Streamlit dashboard, loading saved artefacts without retraining.
 """)
 
 st.subheader("Data sources and licences")
@@ -54,7 +64,8 @@ if meta_path.exists():
   coordinates available for {sm['selection_rule']['stations_with_coordinates']} stations.
 - **Station inclusion rule:** at least {sm['selection_rule']['min_yearly_coverage']:.0%} hourly AQI coverage in every year 2023, 2024, 2025 and 2026 (to 30 Nov), and at least {sm['selection_rule']['min_overall_coverage']:.0%} overall.
 - **Hourly aggregation rule:** {sm['hourly_aggregation_rule']}
-- **No live API is configured:** Nimbora runs on this dataset snapshot. The Forecast page labels runs as dataset-based/offline.
+- **Live data (public pages):** Open-Meteo air-quality API (CAMS atmospheric model), free and keyless. Live values are modelled at station coordinates and converted with CPCB sub-index formulas; they can differ from official CPCB monitors.
+- **Research pages:** use the saved CPCB dataset snapshot (latest AQI 30 Nov 2026, 23:00 IST) and label runs as dataset-based/offline.
 """)
     with st.expander("File provenance (URLs, sizes, SHA-256 checksums)"):
         for k, v in sm["files"].items():
@@ -79,9 +90,9 @@ st.markdown("""
 - **Models compared:** persistence, seasonal-naive (24 h), station-month-hour climatology, Linear Regression (median imputation + scaling fitted on training rows only), Random Forest, XGBoost (selected by validation MAE).
 - **Feature groups (62 features):** AQI lags/differences/rolling statistics/data age; pollutant levels and rolling means (PM2.5, PM10, NO2, SO2, CO, O3, NH3); CPCB station weather (temperature, humidity, wind speed and direction, rainfall, rolling weather); calendar cycles; static station coordinates.
 - **Leakage control:** chronological splits with an h-hour embargo before each split boundary, all preprocessing fitted on training rows only, all features computed causally per station with no cross-station lags.
-- **Uncertainty:** 90% prediction intervals by conformalized quantile regression (XGBoost quantile models calibrated on 2025 validation residuals), compared with split conformal symmetric intervals.
-- **Anomaly detection:** Isolation Forest on causal pollution features, with per-hour anomaly scores, severity bands and sustained-episode labels.
-- **Explainability:** global mean |SHAP| and local SHAP attributions for individual forecasts.
+- **Error range:** 90% prediction plus/minus the 90th percentile of absolute errors on the 2025 validation year.
+- **Anomaly detection:** Gaussian (normal-distribution) anomaly detection on causal pollution features, with per-hour anomaly scores, severity bands and sustained-episode labels.
+- **Feature importance:** built-in XGBoost gain importance (no external explanation library).
 """)
 
 st.subheader("Data quality summary")
@@ -100,7 +111,7 @@ st.markdown("""
 - **Coverage gaps:** station data are incomplete. Missing hours are never presented as observations; causal forward-fill is limited and data-age features are exposed.
 - **Temporal scope:** one dataset snapshot (2023 - Nov 2026). Model performance may change under new emission patterns or sensor changes.
 - **Geographic generalization:** models are tested on held-out stations and cities, but all data come from the same CPCB network and instrument types.
-- **Uncertainty:** conformal intervals are valid on average under exchangeability of calibration and test data; they are not a guarantee for every hour or station.
+- **Error range:** the 90% error range comes from 2025 validation errors and assumes future errors have a similar spread; it is not a guarantee for every hour or station.
 - **Anomalies:** statistical anomaly scores are not incident labels; isolated anomalies can be sensor faults.
 - **No causal claims:** weather and pollutant associations in the model are not causal attributions.
 """)

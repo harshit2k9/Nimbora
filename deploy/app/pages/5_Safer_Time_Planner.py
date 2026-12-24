@@ -137,7 +137,7 @@ fig.update_layout(height=430, margin=dict(l=10, r=10, t=20, b=10), xaxis_title="
 add_category_lines(fig)
 st.plotly_chart(fig, width="stretch")
 st.caption("Forecast points are model predictions at 1, 3, 6, 12 and 24 hours ahead; intermediate hours are linear interpolations "
-           "shown for ranking windows only. The shaded band is the 90% conformal prediction interval.")
+           "shown for ranking windows only. The shaded band is the 90% error range from 2025 validation errors.")
 
 # ---- table -----------------------------------------------------------------------------
 st.subheader("Ranked forecast windows")

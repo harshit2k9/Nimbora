@@ -8,7 +8,7 @@ Short, defensible answers to questions a reviewer or examiner is likely to ask. 
 It forecasts the CPCB National AQI (and PM2.5) at 1, 3, 6, 12 and 24 hours ahead for 350 well-covered monitoring stations across India, with 90% prediction intervals, anomaly detection and explanations, plus a dashboard and a reproducible research pipeline.
 
 **Q2. Why is this different from existing AQI prediction projects in India?**
-Most studies train on one city, use random splits, and report neither calibrated intervals nor unseen-station tests. Nimbora trains one national model per horizon on 62 causal features, evaluates chronologically (2026 held out with an embargo) and geographically (unseen stations and cities), compares with five baselines using Diebold–Mariano tests, adds conformal intervals, ablations, missing-history robustness, episode error analysis, anomaly detection and SHAP — in one reproducible pipeline.
+Most studies train on one city, use random splits, and report neither error ranges nor unseen-station tests. Nimbora trains one national model per horizon on 62 causal features, evaluates chronologically (2026 held out with an embargo) and geographically (unseen stations and cities), compares with five baselines using Diebold–Mariano tests, adds 90% error ranges, ablations, missing-history robustness, episode error analysis and Gaussian anomaly detection — in one reproducible pipeline built from Coursera Machine Learning Specialization algorithms.
 
 **Q3. Why predict the raw AQI and not the category?**
 The category is a coarse transformation of AQI. Predicting the continuous value is harder and more informative; categories can be derived from predictions when needed (the app shows both). The category is used only for error stratification.
@@ -51,7 +51,7 @@ For horizon h, learn f_h(x_{s,t}) ≈ y_{s,t+h} where x_{s,t} uses only informat
 Random splits put adjacent hours of the same station in train and test, which overstates accuracy. We use train 2023–2024, validation 2025, test 2026 (to 30 November) and remove any origin whose target falls in the next split (h-hour embargo), so no future information leaks into training.
 
 **Q15. Why one XGBoost per horizon, and why not LSTM/Transformer?**
-Direct per-horizon trees are strong on tabular causal features with missing values, train quickly on 1.33M rows, and are easy to explain (SHAP, TreeSHAP) and calibrate. Deep sequence models would be a natural extension, especially for long horizons and multi-station spatial interactions, and are listed as future work. The benchmark provides baselines and splits against which such models can be compared fairly.
+Direct per-horizon trees are strong on tabular causal features with missing values, train quickly on 1.33M rows, and expose built-in XGBoost gain importance. Deep sequence models would be a natural extension, especially for long horizons and multi-station spatial interactions, and are listed as future work. The benchmark provides baselines and splits against which such models can be compared fairly.
 
 **Q16. How were hyperparameters chosen?**
 Grid over three configurations on horizon-6 validation MAE (2025), giving config B (depth 8, learning rate 0.05, min child weight 30, subsample 0.8, column subsample 0.7). The same configuration is used for all horizons and experiments to avoid per-horizon tuning on test data. Early stopping uses an internal training subsample, not the validation or test year.
@@ -70,8 +70,8 @@ MAE (interpretable in AQI points), RMSE (penalises large errors relevant to epis
 **Q20. Why report Diebold–Mariano if MAE gaps are visible?**
 With millions of test rows, even tiny differences are statistically significant. The DM test formalises that the difference is not noise while MAE gaps show practical size. Positive statistics mean XGBoost has lower loss.
 
-**Q21. What is conformalized quantile regression (CQR)?**
-Two XGBoost quantile models estimate the 5th and 95th conditional quantiles. Conformity scores on 2025 validation residuals measure by how much the true value falls outside the quantile band; their finite-sample quantile Q widens the band so that coverage is ≈90% on exchangeable new data. In this study both CQR and split conformal reach about 90% coverage. Split conformal is much narrower and has the lower Winkler score at short horizons; CQR is wider (its quantile models had a 200-round budget) but gets the lower Winkler score at +12 h and +24 h. This trade-off is reported as a mixed result, not a claim that CQR is always better.
+**Q21. How is the 90% error range defined?**
+It is the forecast plus/minus Q, where Q is the 90th percentile of absolute errors on the 2025 validation year. It is simple error accounting, not a separate machine-learning algorithm. On 2026 it covers about 91% of observations at every horizon (for example at +6 h: coverage 0.908, mean width 34.2 AQI points, Winkler 57.0).
 
 **Q22. Why is coverage not exactly 90%?**
 Conformal guarantees hold under exchangeability between calibration (2025) and test (2026). Pollution regimes differ between years, so coverage can be slightly above or below 0.90; we report it rather than post-hoc adjust thresholds on test data.
@@ -89,10 +89,10 @@ Errors are larger at high AQI and during rapid rises (≥50 points above the ori
 For 45 stations, random masks are applied to origin AQI history before the test period at 0–75%, features are recomputed causally from the masked history, and the saved +6 h and +24 h models predict unchanged 2026 targets. Performance degrades gradually and the advantage over persistence remains, showing the value of data-age features and native missing-value handling.
 
 **Q27. How is the anomaly detector defined and evaluated?**
-Isolation Forest on 11 causal features, normalised per station (2023–2024 median and IQR) and fitted on 2023–2024, with thresholds from 2025 held-out score percentiles (98% flag/moderate, 99.5% high). Held-out calibration is needed because in-sample forest scores are optimistic and inflate the flag rate to about 10%. Agreement with the heuristic reference on 2026: precision 0.178, recall 0.515, F1 0.265.. A sustained episode is ≥6 consecutive hours at AQI ≥ 201. There are no incident labels, so agreement is computed against a transparent heuristic reference (rapid 3-hour rise ≥60 with AQI ≥150, or above the station's training 99.5th percentile). Precision/recall are reported as agreement, not ground-truth accuracy.
+Gaussian (normal-distribution) anomaly detection from Coursera's ML Specialization (Course 3): a multivariate Gaussian mean and covariance (ridge 0.05) are fitted on 11 causal features, normalised per station (2023–2024 median and IQR). Each hour is scored by its negative log-likelihood; thresholds come from 2025 held-out score percentiles (98% flag/moderate, 99.5% high). Agreement with the heuristic reference on 2026: precision 0.140, recall 0.374, F1 0.203. A sustained episode is ≥6 consecutive hours at AQI ≥ 201. There are no incident labels, so agreement is computed against a transparent heuristic reference (rapid 3-hour rise ≥60 with AQI ≥150, or above the station's training 99.5th percentile). Precision/recall are reported as agreement, not ground-truth accuracy.
 
-**Q28. Do SHAP values show causation?**
-No. SHAP explains model outputs in terms of feature contributions for the model; it shows association learned by the model. Emission cuts or weather interventions would need causal designs.
+**Q28. Does feature importance show causation?**
+No. XGBoost gain importance shows which inputs the trees use most; it shows association learned by the model. Emission cuts or weather interventions would need causal designs.
 
 ## 5. Engineering, app and limitations
 
@@ -100,10 +100,10 @@ No. SHAP explains model outputs in terms of feature contributions for the model;
 Fixed seeds, config-driven pipeline (`config/config.yaml`), all artefacts saved, raw-file checksums, one command per stage, unit tests, notebook and paper scripts that read the same metric files. Results can be regenerated from the pipeline outputs.
 
 **Q30. What does the app do, and does it retrain models?**
-It is a read-only front end over saved artefacts and models. It shows a national map with real station coordinates, forecasts with 90% intervals and local attributions, station explorer, spike intelligence, historical analysis, a safer-time planner, model performance and data sources. Every value is labelled with unit, timestamp and observed-vs-predicted status; freshness is relative to the dataset snapshot (30 November 2026, 23:00 IST).
+The public app shows live air quality and a 24-hour outlook for a chosen city and monitoring area, plus a live major-city map and a Plan My Day page. Live values come from the free Open-Meteo air-quality API (CAMS model) converted to CPCB AQI, with a snapshot fallback. A small "For developers & researchers" section links to read-only technical pages over saved artefacts and models. Every value is labelled with unit, timestamp and live/observed/predicted status.
 
 **Q31. What are the main limitations?**
-Station data are not personal exposure; the coverage rule excludes poorly covered and new stations; one dataset snapshot and one test year; geographic holdouts stay within the same network and AQI method; origin subsampling for fitting; conformal intervals assume exchangeability; anomaly detection is unsupervised and assessed against a heuristic; SHAP and ablations are not causal. The app is an offline snapshot, not a live service.
+Station data are not personal exposure; the coverage rule excludes poorly covered and new stations; one dataset snapshot and one test year; geographic holdouts stay within the same network and AQI method; origin subsampling for fitting; the 90% error range assumes a similar future error spread; anomaly detection is unsupervised and assessed against a heuristic; feature importance and ablations are not causal. Live public values are modelled estimates, not official CPCB monitor readings.
 
 **Q32. What would you do next?**
-Train all 24 hourly horizons; add neighbour-station and satellite covariates with leakage control; compare with deep sequence models under the same splits; test adaptive conformal methods under seasonal shift; add live CPCB/OpenAQ ingestion for operational forecasting; and validate against adverse-health-event data where available.
+Train all 24 hourly horizons; add neighbour-station and satellite covariates with leakage control; compare with deep sequence models under the same splits; recalibrate the error range for seasonal shift; add official live CPCB station ingestion for operational forecasting; and validate against adverse-health-event data where available.

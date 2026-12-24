@@ -18,7 +18,7 @@ log = get_logger("nimbora.predict")
 
 
 class NimboraForecaster:
-    """Loads saved XGBoost forecast models (one per horizon) and conformal intervals."""
+    """Loads saved XGBoost forecast models (one per horizon) and error bands."""
 
     def __init__(self, cfg: dict | None = None, target: str = "aqi", experiment: str = "temporal"):
         self.cfg = cfg or load_config()
@@ -59,17 +59,12 @@ class NimboraForecaster:
         for h in self.horizons:
             info = self.info[h]
             pred = self._predict(self.models[h], X, info.get("best_iteration"))
-            if h in self.qlo and info.get("conformal") is not None:
-                ql = self._predict(self.qlo[h], X, info["conformal"].get("best_iteration_q"))
-                qh = self._predict(self.qhi[h], X, info["conformal"].get("best_iteration_q"))
-                Q = info["conformal"]["cqr_q"]
-                lo, hi = ql - Q, qh + Q
+            # 90% error band: plus/minus the 90th percentile of absolute validation errors (2025).
+            Q = info.get("split_q")
+            if Q is None:
+                lo = np.full_like(pred, np.nan); hi = np.full_like(pred, np.nan)
             else:
-                Q = info.get("split_q")
-                if Q is None:
-                    lo = np.full_like(pred, np.nan); hi = np.full_like(pred, np.nan)
-                else:
-                    lo, hi = pred - Q, pred + Q
+                lo, hi = pred - Q, pred + Q
             out[f"pred_h{h}"] = pred
             out[f"lo_h{h}"] = lo
             out[f"hi_h{h}"] = hi
@@ -139,18 +134,28 @@ def forecast_for_station(cfg: dict | None, station_id: str, origin: str | None =
     return traj, row
 
 
-def local_attribution(model: xgb.XGBRegressor, X_row: np.ndarray, feature_names: list[str],
-                      best_iteration: int | None = None) -> tuple[dict, float, float]:
-    """Local SHAP attribution for a single forecast row.
+def xgb_feature_importance(forecaster: "NimboraForecaster", horizon: int) -> pl.DataFrame:
+    """Built-in XGBoost feature importance (total gain) for one horizon model.
 
-    Returns (attributions mapping feature -> contribution, base value, prediction).
+    Feature importance is a standard tree-ensemble output; no post-hoc
+    explanation library is used.
     """
-    import shap
-    X_row = np.asarray(X_row, dtype=np.float32).reshape(1, -1)
-    explainer = shap.TreeExplainer(model)
-    sv = explainer.shap_values(X_row)
-    base = float(np.ravel(explainer.expected_value)[0])
-    sv = np.asarray(sv).reshape(-1)
-    pred = float(model.predict(X_row, iteration_range=(0, best_iteration + 1))[0]) if best_iteration is not None else float(model.predict(X_row)[0])
-    attributions = {f: float(v) for f, v in zip(feature_names, sv)}
-    return attributions, base, pred
+    model = forecaster.models[horizon]
+    best_iteration = forecaster.info[horizon].get("best_iteration")
+    booster = model.get_booster()
+    if best_iteration is not None:
+        booster = booster[: int(best_iteration) + 1]
+    gain = booster.get_score(importance_type="gain")
+    total = sum(gain.values()) or 1.0
+    rows = []
+    for k, v in gain.items():
+        try:
+            idx = int(str(k).lstrip("f"))
+            name = forecaster.features[idx]
+        except (ValueError, IndexError):
+            name = str(k)
+        rows.append({"feature": name, "label": HUMAN_READABLE.get(name, name),
+                     "gain": float(v), "share": float(v) / total})
+    if not rows:
+        return pl.DataFrame(schema={"feature": pl.Utf8, "label": pl.Utf8, "gain": pl.Float64, "share": pl.Float64})
+    return pl.DataFrame(rows).sort("gain", descending=True)

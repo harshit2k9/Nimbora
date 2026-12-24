@@ -18,8 +18,8 @@ if str(APP_DIR.parent) not in sys.path:
 
 from components import data as D  # noqa: E402
 from components.charts import fig_forecast  # noqa: E402
-from components.explanations import local_explanation, render_local_explanation  # noqa: E402
 from components.metrics import badge, category_advice, disclaimer  # noqa: E402
+from nimbora.models.predict import xgb_feature_importance  # noqa: E402
 from nimbora.utils.aqi import aqi_category  # noqa: E402
 
 st.set_page_config(page_title="Forecast | Nimbora", layout="wide")
@@ -86,10 +86,11 @@ m1, m2, m3, m4 = st.columns(4)
 m1.metric(f"Latest observed {target}", f"{latest_obs[value_col]:.1f}" if latest_obs is not None else "No data",
           help=f"Observed at {latest_obs['ts'] if latest_obs is not None else 'n/a'}")
 m2.metric(f"Predicted {target} (+{horizon} h)", f"{th['predicted']:.1f}")
-m3.metric("90% prediction interval", f"{th['lower']:.0f} - {th['upper']:.0f}")
+m3.metric("90% error range", f"{th['lower']:.0f} - {th['upper']:.0f}",
+          help="Prediction plus/minus the 90th percentile of absolute errors on the 2025 validation year.")
 cat = aqi_category(th["predicted"]) if target_key == "aqi" else "n/a"
-m4.metric("Predicted AQI category" if target_key == "aqi" else "Interval method",
-          cat if target_key == "aqi" else ("CQR conformal" if target_key == "aqi" else "Split conformal"))
+m4.metric("Predicted AQI category" if target_key == "aqi" else "Error band",
+          cat if target_key == "aqi" else "90% validation errors")
 
 st.markdown(f"**Input data timestamp:** {origin_ts_eff} IST &nbsp; | &nbsp; **Freshness:** {badge(freshness)} "
             f"&nbsp; | &nbsp; **Model:** XGBoost (temporal experiment, v1.0) &nbsp; | &nbsp; "
@@ -140,19 +141,21 @@ ctx = pd.DataFrame({"Variable": [labels[c] for c in ctx_cols],
 st.dataframe(ctx, hide_index=True, width="stretch")
 st.caption("Missing weather or pollutant values are shown as empty cells. Weather context is shown for information and is not a causal attribution.")
 
-# local explanation
+# feature importance (built into XGBoost; no external explanation library)
 if target_key == "aqi":
     st.divider()
-    st.subheader("Why this forecast? (local explanation)")
+    st.subheader("What the model relies on (XGBoost feature importance)")
     try:
-        with st.spinner("Computing SHAP attribution ..."):
-            exp_df, base, pred = local_explanation(fc, row, horizon)
-        render_local_explanation(exp_df, base, pred, horizon)
+        imp = xgb_feature_importance(fc, horizon).to_pandas().head(12)
+        imp["gain share %"] = (imp["share"] * 100).round(1)
+        st.bar_chart(imp.set_index("label")["gain share %"], horizontal=True, color="#0f766e")
+        st.caption(f"Built-in XGBoost gain importance for the +{horizon} h model. It shows which inputs the "
+                   "model uses most overall; it does not show physical causation.")
     except Exception as exc:  # noqa: BLE001
-        st.info(f"Local explanation is unavailable for this forecast: {exc}")
+        st.info(f"Feature importance is unavailable for this model: {exc}")
 else:
-    st.info("Local explanations are provided for the AQI forecast models. PM2.5 forecasts use the same feature set with split-conformal intervals.")
+    st.info("PM2.5 forecasts use the same features and a 90% error band from 2025 validation errors.")
 
 if target_key == "aqi":
-    disclaimer(category_advice(cat) + " Forecasts are model estimates with uncertainty. They are not a health diagnosis or a guarantee. "
+    disclaimer(category_advice(cat) + " Forecasts are model estimates with an error band. They are not a health diagnosis or a guarantee. "
                "AQI standard: CPCB National AQI (India).")

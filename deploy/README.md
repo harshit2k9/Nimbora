@@ -1,8 +1,9 @@
 # Nimbora - India air-quality intelligence (app bundle)
 
 This folder is a slim, self-contained bundle for deploying the Nimbora Streamlit app.
-It contains the saved forecast models, compact app tables and metrics, but not the
-training pipeline, the 1.2 GB feature matrix or the raw bulk data.
+It contains the public live app (Open-Meteo air-quality data, no key), the saved XGBoost
+forecast models, compact app tables and metrics. It does not contain the training
+pipeline, the 1.2 GB feature matrix or the raw bulk data.
 
 ## Run locally
 
@@ -25,6 +26,9 @@ streamlit run app/streamlit_app.py
 All files here are under 50 MB, so no Git LFS is needed. Full steps are in
 `docs/deployment.md` of the main repository.
 
-The app runs on an offline dataset snapshot (latest AQI 30 November 2026, 23:00 IST).
+The public pages show live modelled air quality (CAMS via Open-Meteo) and fall back to the
+saved CPCB snapshot (latest AQI 30 November 2026, 23:00 IST) when the internet is unavailable.
+Research models use only algorithms from the Coursera Machine Learning Specialization:
+Linear Regression, Random Forest and XGBoost for forecasting, and Gaussian anomaly detection.
 Forecast models were trained on 2023-2024, validated on 2025, and tested on 2026.
 Station-level data do not describe street-level or personal exposure.

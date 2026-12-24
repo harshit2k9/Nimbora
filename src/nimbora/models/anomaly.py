@@ -1,8 +1,11 @@
 """Pollution Spike Intelligence: anomaly scoring and episode analysis.
 
-Unsupervised Isolation Forest on causal pollution features, with:
-* robust scaling fitted on 2023-2024 only,
-* score thresholds calibrated on 2023-2024 score percentiles,
+Gaussian (normal-distribution) anomaly detection on causal pollution features
+(the anomaly-detection algorithm from Coursera's Machine Learning Specialization):
+* continuous features are normalised per station with the 2023-2024 median and IQR,
+* a multivariate Gaussian mean and covariance are fitted on 2023-2024 only,
+* the anomaly score is the negative log-likelihood under that Gaussian,
+* score thresholds are calibrated on 2025 held-out scores,
 * sustained pollution episodes (>= 6 consecutive hours at AQI >= 201, CPCB 'Poor' or worse),
 * evaluation against a rule-based heuristic reference (not ground truth).
 """
@@ -14,8 +17,6 @@ from datetime import datetime
 import joblib
 import numpy as np
 import polars as pl
-from sklearn.ensemble import IsolationForest
-from sklearn.preprocessing import RobustScaler
 
 from nimbora.utils.config import load_config, resolve
 from nimbora.utils.logging_utils import get_logger
@@ -26,6 +27,41 @@ ANOMALY_FEATURES = [
     "aqi_val", "aqi_diff_1", "aqi_diff_3", "aqi_roll_mean_24", "aqi_roll_std_24",
     "pm25_pm10_ratio", "hour_sin", "hour_cos", "month_sin", "month_cos", "aqi_gap_h",
 ]
+
+
+class GaussianAnomalyDetector:
+    """Multivariate Gaussian anomaly detector (density-estimation method).
+
+    Fits a mean vector and covariance matrix by maximum likelihood, then scores
+    each row by its negative log-likelihood: higher score = less likely = more
+    unusual. A small ridge term keeps the covariance invertible.
+    """
+
+    def __init__(self, regularization: float = 0.05):
+        self.regularization = float(regularization)
+
+    def fit(self, X: np.ndarray) -> "GaussianAnomalyDetector":
+        X = np.asarray(X, dtype=np.float64)
+        X = np.where(np.isfinite(X), X, np.nan)
+        self.mean_ = np.nanmean(X, axis=0)
+        X = np.where(np.isfinite(X), X, self.mean_)
+        cov = np.cov(X, rowvar=False)
+        cov = np.atleast_2d(cov) + self.regularization * np.eye(X.shape[1])
+        self.cov_ = cov
+        self.inv_cov_ = np.linalg.pinv(cov)
+        sign, logdet = np.linalg.slogdet(cov)
+        self.logdet_ = float(logdet if sign > 0 else 0.0)
+        self.n_features_ = X.shape[1]
+        return self
+
+    def score_samples(self, X: np.ndarray) -> np.ndarray:
+        """Negative log-likelihood for each row (higher = more anomalous)."""
+        X = np.asarray(X, dtype=np.float64)
+        X = np.where(np.isfinite(X), X, self.mean_)
+        diff = X - self.mean_
+        maha = np.einsum("ij,jk,ik->i", diff, self.inv_cov_, diff)
+        const = self.n_features_ * np.log(2.0 * np.pi)
+        return 0.5 * (maha + self.logdet_ + const)
 
 
 def anomaly_features_station(df: pl.DataFrame, cfg: dict | None = None) -> pl.DataFrame:
@@ -80,6 +116,7 @@ def run_anomaly(cfg: dict | None = None, force: bool = False) -> dict:
     train_start = datetime.fromisoformat(acfg["train_start"])
     train_end = datetime.fromisoformat(acfg["train_end"])
     rng = np.random.default_rng(42)
+    reg = float(acfg.get("covariance_regularization", 0.05))
 
     # ---- pass 1: build anomaly features for training period only ---------------
     log.info("Building anomaly feature sample for training ...")
@@ -131,27 +168,18 @@ def run_anomaly(cfg: dict | None = None, force: bool = False) -> dict:
     else:
         train_sample = train_all
     Xtr = train_sample.select(ANOMALY_FEATURES).to_numpy().astype(np.float32)
-    scaler = RobustScaler().fit(Xtr)
-    Xtr_s = scaler.transform(Xtr)
-    iso = IsolationForest(n_estimators=int(acfg["n_estimators"]), contamination=float(acfg["contamination"]),
-                          max_samples=int(min(len(Xtr_s), acfg["max_samples"])), random_state=42, n_jobs=2)
-    iso.fit(Xtr_s)
+    gauss = GaussianAnomalyDetector(regularization=reg).fit(Xtr)
 
-    # Thresholds are calibrated on 2025 held-out scores: in-sample forest scores are optimistic because
-    # every training point is in-bag, which would otherwise inflate the flag rate out of sample.
+    # Thresholds are calibrated on 2025 held-out scores (different period from the 2023-2024 fit).
     Xc = np.concatenate(calib_arrays, axis=0) if calib_arrays else Xtr
     calib_scores = np.empty(len(Xc), dtype=np.float32)
     for i in range(0, len(Xc), 500000):
-        part = scaler.transform(Xc[i:i + 500000])
-        part = np.where(np.isfinite(part), part, 0.0)
-        calib_scores[i:i + 500000] = -iso.score_samples(part)
+        calib_scores[i:i + 500000] = gauss.score_samples(Xc[i:i + 500000])
     thr_flag = float(np.quantile(calib_scores, 1 - float(acfg["contamination"])))
     thr_mod = float(np.quantile(calib_scores, float(acfg["severity_moderate_percentile"]) / 100.0))
     thr_high = float(np.quantile(calib_scores, float(acfg["severity_high_percentile"]) / 100.0))
-    log.info("Isolation Forest trained on %d rows; thresholds from 2025 scores (%d rows): flag=%.4f moderate=%.4f high=%.4f",
+    log.info("Gaussian anomaly detector fitted on %d rows; thresholds from 2025 scores (%d rows): flag=%.4f moderate=%.4f high=%.4f",
              len(Xtr), len(Xc), thr_flag, thr_mod, thr_high)
-
-    # station-level AQI percentile from the raw 2023-2024 baseline for the heuristic reference
 
     # ---- pass 2: score every station/hour -----------------------------------------
     log.info("Scoring all stations ...")
@@ -168,9 +196,7 @@ def run_anomaly(cfg: dict | None = None, force: bool = False) -> dict:
         valid = np.isfinite(f["aqi_val"].to_numpy())
         score = np.full(len(X), np.nan, dtype=np.float32)
         if valid.any():
-            Xv = scaler.transform(X[valid])
-            Xv = np.where(np.isfinite(Xv), Xv, 0.0)
-            score[valid] = -iso.score_samples(Xv).astype(np.float32)
+            score[valid] = gauss.score_samples(X[valid]).astype(np.float32)
         out = f.select(["station_id", "ts"]).with_columns(
             pl.Series("aqi", df["aqi"].to_numpy().astype(np.float32)),
             pl.Series("aqi_filled", f["aqi_val"].to_numpy().astype(np.float32)),
@@ -233,13 +259,8 @@ def run_anomaly(cfg: dict | None = None, force: bool = False) -> dict:
     # ---- evaluation vs heuristic reference on the 2026 test period ----------------
     test_start = datetime.fromisoformat(cfg["training"]["test_start"])
     test_end = datetime.fromisoformat(cfg["training"]["test_end"])
-    ev_rows = []
     tp = fp = fn = 0
     n_eval = 0
-    ep_keys = set()
-    if episodes.height:
-        for r in episodes.filter(pl.col("start") <= test_end).select("station_id", "start", "end").to_dicts():
-            ep_keys.add((r["station_id"], r["start"], r["end"]))
     for sid in ids:
         df = pl.scan_parquet(scores_path).filter((pl.col("station_id") == sid) &
                                                  (pl.col("ts") >= test_start) & (pl.col("ts") <= test_end)).collect()
@@ -268,14 +289,16 @@ def run_anomaly(cfg: dict | None = None, force: bool = False) -> dict:
     by_station.sink_parquet(str(metrics_dir / "anomaly_counts_by_station.parquet"))
 
     summary = {
-        "model": "IsolationForest",
+        "model": "Gaussian anomaly detection",
+        "algorithm": "Multivariate Gaussian (normal) density estimation on 11 causal features; score = negative log-likelihood",
+        "course_reference": "Coursera Machine Learning Specialization, Course 3 (Unsupervised Learning) - Anomaly Detection",
         "features": ANOMALY_FEATURES,
         "contamination": float(acfg["contamination"]),
-        "n_estimators": int(acfg["n_estimators"]),
+        "covariance_regularization": reg,
         "train_period": [acfg["train_start"], acfg["train_end"]],
         "n_train_samples": int(len(Xtr)),
         "thresholds": {"flag": thr_flag, "moderate": thr_mod, "high": thr_high},
-        "threshold_calibration": "2025 held-out scores from the forest fitted on 2023-2024 (98th / 98th / 99.5th percentiles); continuous features are normalized per station using 2023-2024 median and IQR",
+        "threshold_calibration": "2025 held-out scores from the Gaussian fitted on 2023-2024 (98th / 98th / 99.5th percentiles); continuous features are normalized per station using 2023-2024 median and IQR",
         "seasonality_and_causality": "Features use only observations at or before each timestamp (forward-fill limit 3h). Continuous features are normalized per station with median and IQR (or standard deviation when IQR is zero) from the 2023-2024 baseline, so a high score means unusual for that station.",
         "episode_rule": {"aqi_threshold": thr_ep, "min_hours": min_h,
                          "n_episodes": int(episodes.height)},
@@ -287,8 +310,12 @@ def run_anomaly(cfg: dict | None = None, force: bool = False) -> dict:
         },
     }
     (metrics_dir / "anomaly_eval.json").write_text(json.dumps(summary, indent=2, default=str), encoding="utf-8")
-    joblib.dump({"scaler": scaler, "model": iso, "station_stats": station_stats, "cont_features": cont_feats},
-                models_dir / "isolation_forest.joblib", compress=3)
+    old_joblib = models_dir / "isolation_forest.joblib"
+    if old_joblib.exists():
+        old_joblib.unlink()
+    joblib.dump({"model": gauss, "station_stats": station_stats, "cont_features": cont_feats,
+                 "features": ANOMALY_FEATURES},
+                models_dir / "gaussian_anomaly.joblib", compress=3)
     (models_dir / "metadata.json").write_text(json.dumps(summary, indent=2, default=str), encoding="utf-8")
     log.info("Anomaly evaluation (heuristic): precision %.3f recall %.3f F1 %.3f", precision, recall, f1)
     return summary

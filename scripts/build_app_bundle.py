@@ -2,14 +2,15 @@
 
 The bundle in ``deploy/`` contains only what the Streamlit app reads at runtime:
 
-* app code and the ``nimbora`` package (no training code paths needed at runtime)
-* saved XGBoost forecast models (AQI point + quantile models, PM2.5 point models)
+* app code, public UI (live Open-Meteo layer) and the ``nimbora`` package
+* saved XGBoost point forecast models (AQI and PM2.5, one per horizon)
 * compact app data tables, recent feature rows (last 9 days, replaces the 1.2 GB full matrix),
   yearly slim history files (rounded values, no repeated station metadata) and small evaluation outputs
 * small metrics and data-quality reports used by the Model Performance / About pages
+* Streamlit theme/navigation config (``.streamlit/config.toml``)
 
-It does NOT contain the raw bulk data, the full feature matrix, Isolation Forest joblib,
-Random Forest / Linear Regression models, or the anomaly parquet.
+It does NOT contain the raw bulk data, the full feature matrix, the Gaussian anomaly joblib,
+Random Forest / Linear Regression models, quantile models, or the anomaly parquet.
 
 Usage:
     python scripts/build_app_bundle.py            # build deploy/
@@ -17,6 +18,7 @@ Usage:
 """
 from __future__ import annotations
 
+import re
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -36,17 +38,18 @@ pyarrow>=18
 polars>=1.25
 scikit-learn>=1.5
 xgboost>=2.1
-shap>=0.46
 plotly>=5.24
 streamlit>=1.40
 PyYAML>=6.0
+requests>=2.32
 """
 
 SPACE_README = """# Nimbora - India air-quality intelligence (app bundle)
 
 This folder is a slim, self-contained bundle for deploying the Nimbora Streamlit app.
-It contains the saved forecast models, compact app tables and metrics, but not the
-training pipeline, the 1.2 GB feature matrix or the raw bulk data.
+It contains the public live app (Open-Meteo air-quality data, no key), the saved XGBoost
+forecast models, compact app tables and metrics. It does not contain the training
+pipeline, the 1.2 GB feature matrix or the raw bulk data.
 
 ## Run locally
 
@@ -69,7 +72,10 @@ streamlit run app/streamlit_app.py
 All files here are under 50 MB, so no Git LFS is needed. Full steps are in
 `docs/deployment.md` of the main repository.
 
-The app runs on an offline dataset snapshot (latest AQI 30 November 2026, 23:00 IST).
+The public pages show live modelled air quality (CAMS via Open-Meteo) and fall back to the
+saved CPCB snapshot (latest AQI 30 November 2026, 23:00 IST) when the internet is unavailable.
+Research models use only algorithms from the Coursera Machine Learning Specialization:
+Linear Regression, Random Forest and XGBoost for forecasting, and Gaussian anomaly detection.
 Forecast models were trained on 2023-2024, validated on 2025, and tested on 2026.
 Station-level data do not describe street-level or personal exposure.
 """
@@ -157,7 +163,8 @@ def _copy_models() -> None:
         dst = DEPLOY / "models" / "forecasting" / target / exp
         dst.mkdir(parents=True, exist_ok=True)
         for f in sorted(src.glob("*.json")):
-            if f.name in ("metadata.json",) or f.name.startswith("xgb_"):
+            # Only the point XGBoost models are used at runtime (no quantile / CQR models).
+            if f.name == "metadata.json" or re.fullmatch(r"xgb_h\d+\.json", f.name):
                 _copy(f, dst / f.name)
 
 
@@ -173,6 +180,9 @@ def main() -> None:
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copytree(ROOT / "config", DEPLOY / "config",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if (ROOT / ".streamlit").exists():
+        shutil.copytree(ROOT / ".streamlit", DEPLOY / ".streamlit",
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 
     for name in ["stations.csv", "source_metadata.json"]:
         _copy(ROOT / "data" / "raw" / name, DEPLOY / "data" / "raw" / name)
@@ -187,7 +197,7 @@ def main() -> None:
     _copy_models()
 
     for p in sorted((ROOT / "reports" / "metrics").glob("*")):
-        if p.suffix.lower() in (".csv", ".json"):
+        if p.suffix.lower() in (".csv", ".json") and not p.name.startswith(("shap_", "local_explanation_")):
             _copy(p, DEPLOY / "reports" / "metrics" / p.name)
     _copy(ROOT / "reports" / "data_quality" / "data_quality_report.json",
           DEPLOY / "reports" / "data_quality" / "data_quality_report.json")

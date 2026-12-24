@@ -22,7 +22,7 @@ from components.charts import aqi_color, fig_station_map  # noqa: E402
 
 st.set_page_config(page_title="Spike Intelligence | Nimbora", layout="wide")
 st.title("📈 Spike Intelligence")
-st.caption("Unusual pollution readings detected by an Isolation Forest on causal pollution features. "
+st.caption("Unusual pollution readings detected by Gaussian anomaly detection on causal pollution features. "
            "An anomaly is a statistical signal, not proof of an incident or of a specific emission source.")
 
 ev = D.anomaly_events()
@@ -145,6 +145,6 @@ st.divider()
 st.subheader("Anomaly counts by station and year")
 counts = ev.assign(year=ev["ts"].dt.year).groupby(["station_name", "State", "year"]).size().unstack(fill_value=0)
 st.dataframe(counts.sort_values(counts.columns[-1], ascending=False).head(25), width="stretch")
-st.caption("Anomaly model: Isolation Forest (150 trees, contamination 2%), robust scaling fitted on 2023-2024 only, "
-           "causal features (AQI level, 1 h and 3 h change, 24 h mean and variability, PM2.5/PM10 ratio, hour, month, data gap). "
-           "Alerts are suppressed when input AQI is older than 3 hours.")
+st.caption("Anomaly model: Gaussian (normal-distribution) anomaly detection, fitted on 2023-2024 only with 2% flag rate, "
+           "causal features (AQI level, 1 h and 3 h change, 24 h mean and variability, PM2.5/PM10 ratio, hour, month, data gap) "
+           "normalised per station. Alerts are suppressed when input AQI is older than 3 hours.")

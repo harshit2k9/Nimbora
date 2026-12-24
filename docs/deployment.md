@@ -1,7 +1,19 @@
 # Deploying Nimbora free
 
-This guide deploys the Streamlit app with no paid services. The app runs on an offline dataset
-snapshot (latest AQI 30 November 2026, 23:00 IST). It does not need live API keys.
+This guide deploys the Nimbora Streamlit app with no paid services and no API keys.
+
+The app has two layers:
+
+- **Public pages (live):** home page and Plan My Day call the free Open-Meteo air-quality API
+  (CAMS modelled pollutant concentrations at the chosen monitoring area, converted to CPCB AQI).
+  No key or account is needed. If the internet is unavailable, the home page falls back to the
+  saved CPCB snapshot.
+- **Research / developer pages:** use the saved CPCB dataset snapshot (latest AQI 30 November
+  2026, 23:00 IST) and saved models. They open from a small "For developers & researchers"
+  section at the bottom of the home page.
+
+The public home page uses custom Streamlit styling and `.streamlit/config.toml` hides the default
+sidebar (`showSidebarNavigation = false`), so visitors see a clean page with only a city/area picker.
 
 ## What the app needs
 
@@ -11,20 +23,21 @@ The app cannot train models when it starts. So a **slim app bundle** is built an
 
 | Bundle part | What it is | Size |
 |---|---|---|
-| `deploy/app/` | app entry point, pages and components | tiny |
+| `deploy/app/` | app entry point, public pages, developer pages and components (incl. `live.py`) | tiny |
+| `deploy/.streamlit/` | theme and hidden-sidebar config | tiny |
 | `deploy/nimbora/` | Python package needed at runtime | tiny |
 | `deploy/data/interim/hourly_panel_2023..2026.parquet` | rounded hourly observations for history charts (14 columns) | 36-43 MB each |
 | `deploy/data/processed/app_features_recent.parquet` | feature rows for the last 9 days only (75,950 rows) | 6.5 MB |
 | `deploy/data/processed/app_*.parquet`, `pollution_episodes.parquet`, `eval/` | latest state, anomaly events, episodes, per-station errors and test predictions (+6 h) | about 20 MB |
-| `deploy/models/forecasting/aqi/exp_temporal/` | XGBoost point and quantile models, metadata | about 85 MB |
-| `deploy/models/forecasting/pm25/exp_temporal/` | XGBoost PM2.5 models, metadata | about 20 MB |
-| `deploy/reports/` | metrics CSVs/JSONs and data-quality report | under 1 MB |
+| `deploy/models/forecasting/aqi/exp_temporal/` | XGBoost point models and metadata | about 85 MB |
+| `deploy/models/forecasting/pm25/exp_temporal/` | XGBoost PM2.5 point models and metadata | about 20 MB |
+| `deploy/reports/` | metrics CSVs/JSONs and data-quality report (no SHAP files) | under 1 MB |
 
-Total: 94 files, about 299 MB. The largest file is 43 MB (GitHub's limit is 100 MB per file;
-free hosts accept this bundle without Git LFS, and the 50 MB recommendation is met too).
+The rebuilt bundle has 82 files and is about 258 MB. Every file is under 50 MB; the largest file
+is 43.4 MB (well under GitHub's 100 MB limit), so no Git LFS is needed.
 
-It does **not** include `features.parquet` (1.2 GB), raw bulk data, Isolation Forest joblib,
-Random Forest / Linear Regression models, or the anomaly parquet.
+It does **not** include `features.parquet` (1.2 GB), raw bulk data, the Gaussian anomaly joblib,
+Random Forest / Linear Regression models, quantile models, or the anomaly parquet.
 
 ### Code changes that make the bundle work
 
@@ -38,6 +51,11 @@ Random Forest / Linear Regression models, or the anomaly parquet.
 - Each app file appends the project root to `sys.path`, so the bundle's top-level `nimbora/`
   package is found when the app runs from the bundle folder.
 - The Model Performance page uses the slim `test_predictions_h6.parquet` (7 columns) in the bundle.
+- The app reads the 90% error range from `split_q` in the model metadata. Quantile (CQR) models
+  are no longer copied or loaded.
+- The research pipeline uses only algorithms from the Coursera Machine Learning Specialization:
+  Linear Regression, Random Forest and XGBoost for forecasting, and Gaussian (normal-distribution)
+  anomaly detection for spikes. Feature importance is XGBoost's built-in gain.
 
 ### Rebuild the bundle
 
@@ -49,36 +67,35 @@ python scripts/build_app_bundle.py
 
 The script recreates `deploy/` from scratch. Run from the repository root.
 
-## Option 1: Streamlit Community Cloud (recommended, free)
+## Option 1: Streamlit Community Cloud (free, recommended)
 
-The repository is ready for this option. The `deploy/` bundle (94 files, about 299 MB) is on the
-branch `freebuff/42b1247dd6db0667e7997620` and in PR #1. Every file is under 50 MB, so Git LFS is
-not needed. No secrets are needed.
+The live app for this project is `https://nimbora.streamlit.app`, deployed from this GitHub repo
+on Streamlit Community Cloud. If it is already deployed from `main` with main file
+`deploy/app/streamlit_app.py`, merging the latest changes into `main` is enough: Streamlit Cloud
+automatically rebuilds the app. You can also open the app menu (⋮) and click **Reboot app**.
 
-1. Merge PR #1 into `main` on GitHub: open https://github.com/harshit2k9/Nimbora/pull/1, click
-   **Merge pull request**, then **Confirm merge**. The bundle must be on `main` for the steps below.
+To create the app from scratch:
+
+1. Push or merge the repository to `main`.
 2. Sign in at https://share.streamlit.io with your GitHub account (`harshit2k9`).
-3. Click **Create app** and choose **Deploy a public app from GitHub** (the button may say
-   **Yup, I have an app**).
+3. Click **Create app** and choose **Deploy a public app from GitHub**.
 4. Fill in the fields:
    - Repository: `harshit2k9/Nimbora`
    - Branch: `main`
    - Main file path: `deploy/app/streamlit_app.py`
-5. Open **Advanced settings** and pick Python version **3.12** (the version used for testing).
-6. Click **Deploy**. The first build takes a few minutes: Cloud installs the packages from the
-   root `requirements.txt`, which includes all runtime packages (pandas, numpy, pyarrow, polars,
-   scikit-learn, xgboost, shap, plotly, streamlit, PyYAML).
-7. Wait for the overview page to load. The URL has the form
-   `https://<app-name>.streamlit.app`. You can change the subdomain in the app settings.
+5. Open **Advanced settings** and pick Python version **3.12**.
+6. Click **Deploy**. The first build takes a few minutes: Cloud installs packages from the root
+   `requirements.txt` (pandas, numpy, pyarrow, polars, scikit-learn, xgboost, plotly, streamlit,
+   PyYAML, requests, ...). No secrets are needed.
+7. Wait for the home page to load. The URL has the form `https://<app-name>.streamlit.app`.
 
 Notes:
-- Free limits from Streamlit's docs: about 690 MB to 2.7 GB RAM and up to 2 CPU cores. In local
-  testing the bundle used about 1.1 GB RAM after all 8 pages were opened. That fits, but if the
-  app shows a resource-limit message, reboot it from the Streamlit Cloud dashboard.
+- Free limits from Streamlit's docs: about 690 MB to 2.7 GB RAM and up to 2 CPU cores. The app
+  caches live API calls for 15 minutes (`st.cache_data(ttl=900)`), so normal browsing makes few
+  external requests.
 - Apps go to sleep after 12 hours without visits. A visitor wakes the app with one click.
-- The app finds files relative to `deploy/` and does not depend on the working folder. It was
-  tested in a browser from the repo root with main file `deploy/app/streamlit_app.py`: all 8 pages
-  loaded with no errors.
+- Streamlit Cloud needs outbound internet for live data (Open-Meteo). If the live call fails, the
+  home page shows the saved CPCB snapshot and a warning.
 - Streamlit Cloud can also deploy a separate repository that contains only the contents of
   `deploy/`. In that case the main file is `app/streamlit_app.py`.
 
@@ -86,8 +103,7 @@ Notes:
 
 Hugging Face deprecated its built-in Streamlit SDK on 30 April 2025. Streamlit apps on Hugging
 Face now run as Docker Spaces, and a new Docker Space on the free CPU tier needs a paid PRO plan
-(about $9 per month). So this is no longer a free option. `deploy/README.md` no longer has Hugging
-Face Space metadata.
+(about $9 per month). So this is no longer a free option.
 
 ## Other hosts
 
@@ -106,20 +122,19 @@ python -m venv .venv
 ```
 
 Use `--server.enableCORS false --server.enableXsrfProtection false` only when the app runs behind
-a preview proxy that rewrites the Host header. Public hosts such as Spaces and Streamlit Cloud do
-not need these flags.
+a preview proxy that rewrites the Host header. Public hosts such as Streamlit Cloud do not need
+these flags.
 
 ## Verification done for this bundle
 
-- Built with `python scripts/build_app_bundle.py`: 94 files, 298.8 MB, largest file 43.4 MB.
-- Installed `deploy/requirements.txt` in a fresh virtual environment (no editable package) and
-  started the app from `deploy/`. All 8 pages loaded in a browser with no errors.
-- Started the app from the repository root with main file `deploy/app/streamlit_app.py` (the same
-  setup as Streamlit Cloud, Python 3.12). All 8 pages loaded in a browser with no errors; memory
-  was about 1.1 GB after all pages were opened.
-- Browser controls checked: past timestamp slider, PM2.5 toggle, forecast horizon, Safer Time
-  Planner window duration and interval-width limit, Model Performance selectors and tabs.
-- Forecast intervals are clipped to valid ranges (PM2.5 >= 0, AQI 0-500).
-- Past-origin forecast (2026-11-28 12:00) returned a full 62-feature row and a 5-horizon AQI
-  trajectory; PM2.5 forecast at +6 h also returned values with intervals.
-- Main repository tests: 22 passed (prediction tests 3 passed after the interval fix).
+- Built with `python scripts/build_app_bundle.py`: 82 files, 257.5 MB, largest file 43.4 MB.
+- Started from the repository root with main file `deploy/app/streamlit_app.py` (same setup as
+  Streamlit Cloud, Python 3.12, clean virtual environment without the editable package).
+- Browser checks: home page loaded live Open-Meteo data (Delhi, updated 24 Dec 2026 11:30 IST,
+  AQI 416, pollutant cards, 24-hour chart, live 30-city map), no sidebar and no Streamlit
+  exceptions. The "For developers & researchers" expander shows the seven technical links.
+- All technical pages loaded with no Streamlit exceptions and no sidebar: Plan My Day, Forecast,
+  Station Explorer, Spike Intelligence, Historical Analysis, Safer-Time Planner,
+  Model Performance and About & Data Sources.
+- Plan My Day page returned a recommended 2-hour window, a forecast chart and a 23-window ranking.
+- Unit tests: 22 passed (`pytest -q`).

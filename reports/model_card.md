@@ -1,10 +1,10 @@
 # Nimbora model card
 
 ## Model details
-- **Name:** Nimbora AQI forecasting models (one XGBoost point model + two XGBoost quantile models per horizon) and Nimbora Isolation Forest anomaly detector.
+- **Name:** Nimbora AQI forecasting models (one XGBoost point model per horizon) and Nimbora Gaussian anomaly detector. Only algorithms from the Coursera Machine Learning Specialization are used: Linear Regression, Random Forest and XGBoost for forecasting; Gaussian anomaly detection for unusual readings.
 - **Version:** 1.0 (dataset snapshot 1 January 2023 – 30 November 2026, IST).
 - **Developed by:** Harshit Kumar, Nimbora Research Project.
-- **Type:** Supervised tabular regression on causal station features (gradient-boosted trees); unsupervised anomaly detection (Isolation Forest).
+- **Type:** Supervised tabular regression on causal station features (Linear Regression, Random Forest, gradient-boosted trees / XGBoost); unsupervised Gaussian anomaly detection.
 - **Target:** CPCB National AQI (integer index, 0–500 scale as published) at +1, +3, +6, +12 and +24 hours. A secondary set of models forecasts observed PM2.5 in µg/m³.
 - **Inputs:** 62 causal features at a station-hour: AQI lags and rolling statistics, co-located pollutant concentrations, co-located weather, calendar values and station coordinates. Details in `docs/data_dictionary.md`.
 - **Not used as inputs:** future observations, other stations' current values, live API data, satellite or reanalysis data, land-use or emission inventories.
@@ -19,9 +19,8 @@
 - **Data:** 350 CPCB monitoring stations in 25 states/UTs and 180 cities, selected by requiring ≥50% hourly AQI coverage in each of 2023, 2024, 2025 and 2026 (to 30 November) and ≥60% overall. Hourly AQI and pollutants come from the Vonter/india-cpcb-aqi mirror (ODbL 1.0); coordinates from xKDR Forum (CC-BY 4.0).
 - **Splits:** train 2023–2024, validation 2025, test 2026-01-01 to 2026-11-30 with an h-hour embargo. Test uses every hour with an observed target.
 - **XGBoost configuration:** histogram trees, max depth 8, learning rate 0.05, min child weight 30, subsample 0.8, column subsample 0.7, selected from three candidates on 2025 horizon-6 validation MAE. Early stopping on a training subsample. Test rows at +6 h: 2,536,425; training rows: 1,330,753; best iteration at +6 h: 784.
-- **Quantile models (CQR):** 5th and 95th percentile models, 200 rounds, learning rate 0.08, 250,000-row training subsample. Conformal correction Q at +6 h: -3.0 AQI points.
-- **Conformal calibration:** 2025 validation residuals (90% target coverage, alpha 0.10).
-- **Anomaly detector:** Isolation Forest, 150 trees, contamination 2%, fitted on 2023–2024 (continuous features normalised per station with the 2023–2024 median and IQR); thresholds are the 98th / 98th / 99.5th percentiles of 2025 held-out scores; flag threshold 0.455.
+- **90% error range:** prediction ± Q, where Q is the 90th percentile of absolute errors on the 2025 validation year (two-sided, alpha 0.10). At +6 h, Q = 17.1 AQI points. The app does not use quantile or conformal models.
+- **Anomaly detector:** Gaussian (normal-distribution) anomaly detection (Coursera ML Specialization, Course 3), multivariate Gaussian with covariance ridge 0.05, fitted on 200,000 rows from 2023–2024 (continuous features normalised per station with the 2023–2024 median and IQR); thresholds are the 98th / 98th / 99.5th percentiles of 2025 held-out scores; flag threshold 36.45.
 
 ## Evaluation
 All metrics are on the 2026 chronological test set (observed targets only, no imputation).
@@ -54,16 +53,16 @@ XGBoost has the lowest test MAE at 5 of 5 horizons. Relative to persistence, MAE
 | Linear Regression | -281.54*** (p=0) | -252.03*** (p=0) | -200.43*** (p=0) | -149.92*** (p=0) | -79.51*** (p=0) |
 | Random Forest | -53.22*** (p=0) | -36.01*** (p=0) | -51.15*** (p=0) | -45.67*** (p=0) | -14.16*** (p=0) |
 
-### 90% prediction intervals (2026)
-| Horizon | CQR coverage | CQR width | CQR Winkler | Split coverage | Split width | Split Winkler |
-|---|---|---|---|---|---|---|
-| +1 h | 0.912 | 53.0 | 56.1 | 0.915 | 8.0 | 17.3 |
-| +3 h | 0.912 | 55.4 | 61.2 | 0.909 | 19.4 | 35.9 |
-| +6 h | 0.911 | 61.0 | 70.2 | 0.908 | 34.2 | 57.0 |
-| +12 h | 0.910 | 74.0 | 89.2 | 0.909 | 56.9 | 89.9 |
-| +24 h | 0.910 | 116.1 | 137.3 | 0.909 | 93.3 | 142.7 |
+### 90% error range (2026)
+| Horizon | Coverage | Mean width (AQI points) | Winkler |
+|---|---|---|---|
+| +1 h | 0.915 | 8.0 | 17.3 |
+| +3 h | 0.909 | 19.4 | 35.9 |
+| +6 h | 0.908 | 34.2 | 57.0 |
+| +12 h | 0.909 | 56.9 | 89.9 |
+| +24 h | 0.909 | 93.3 | 142.7 |
 
-Mean coverage: CQR 0.911, split conformal 0.910 (nominal 0.90). At +6 h, CQR coverage is 0.911 with mean width 61.0 AQI points.
+Mean coverage is 0.910 (nominal 0.90). At +6 h, coverage is 0.908 with mean width 34.2 AQI points.
 
 ### Geographic generalization (2026, models trained without these stations/cities)
 | Setting | Model | +1 h | +3 h | +6 h | +12 h | +24 h |
@@ -97,7 +96,7 @@ On unseen stations, XGBoost MAE is 1.88 at +1 h and 19.79 at +24 h (persistence 
 | 50% | 8.55 | 9.80 | 20.34 | 21.99 |
 | 75% | 10.25 | 11.54 | 21.07 | 22.74 |
 
-### PM2.5 forecasting (test set, µg/m³, 90% split-conformal intervals)
+### PM2.5 forecasting (test set, µg/m³, 90% error range)
 | Horizon | XGBoost MAE | Persistence MAE | RMSE | R² | Coverage | Width |
 |---|---|---|---|---|---|---|
 | +1 h | 5.98 | 6.57 | 14.49 | 0.889 | 0.909 | 27.4 |
@@ -108,19 +107,20 @@ On unseen stations, XGBoost MAE is 1.88 at +1 h and 19.79 at +24 h (persistence 
 
 At +6 h PM2.5 MAE is 14.05 µg/m³ versus 17.83 for persistence.
 
-### Anomaly detection, 2026 agreement with heuristic reference
-Precision 0.178, recall 0.515, F1 0.265. The reference is a rule (3 h AQI rise ≥60 with AQI ≥150, or above the station's training 99.5th percentile), not ground-truth incident labels. Sustained pollution episodes (≥6 consecutive hours at AQI ≥201): 25,650.
+### Anomaly detection (Gaussian), 2026 agreement with heuristic reference
+Precision 0.140, recall 0.374, F1 0.203. The reference is a rule (3 h AQI rise ≥60 with AQI ≥150, or above the station's training 99.5th percentile), not ground-truth incident labels. Sustained pollution episodes (≥6 consecutive hours at AQI ≥201): 25,650.
 
-### Explainability
-Top mean |SHAP| features for +6 h: AQI 1 hour before origin (24.77), Mean AQI over the last 6 hours (8.55), AQI 2 hours before origin (6.92), AQI change over the last hour (2.95), AQI change over the last 3 hours (2.09), Latest PM10 (ug/m3) (1.97). These describe model behaviour, not causation.
+### Feature importance
+The app shows built-in XGBoost gain importance. For +6 h the top inputs are AQI 1 hour before origin, AQI 2 hours before origin, mean AQI over the last 6 hours and AQI change over the last 3 hours. These describe model behaviour, not causation. No external explanation library is used by the app.
 
 ## Limitations and ethical considerations
 - **Coverage bias:** stations with poor historical coverage are excluded, so the model represents the well-instrumented part of the network. Rural and low-income areas are under-represented in the CPCB network.
 - **Station, not person:** forecasts describe monitor surroundings. They are not personal exposure estimates.
 - **Temporal scope:** one dataset snapshot and one test year; pollution regimes in future years may differ.
-- **Conformal coverage** assumes exchangeability between calibration (2025) and test (2026), so coverage may drift.
+- **Error-range coverage** uses 2025 validation errors and assumes a similar error spread in 2026, so coverage may drift.
+- **Live public data** come from the CAMS atmospheric model via Open-Meteo at station coordinates; they are modelled estimates, not official CPCB monitor readings.
 - **Anomalies** are unsupervised and evaluated only against a heuristic; they are signals for review, not incident labels.
-- **No causal claims:** SHAP values and ablations do not show that changing an emission or weather factor changes AQI.
+- **No causal claims:** feature importance and ablations do not show that changing an emission or weather factor changes AQI.
 - **Health advice:** category advice follows CPCB/health guidance for general information only.
 
 ## Reproducibility

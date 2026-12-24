@@ -75,6 +75,30 @@ def fig_forecast(history: pd.DataFrame, trajectory: pd.DataFrame, title: str = "
     return fig
 
 
+def fig_live_aqi(history: pd.DataFrame, forecast: pd.DataFrame,
+                 title: str = "Last 24 hours and next 24 hours") -> go.Figure:
+    """Live AQI chart: past hours (solid) and forecast hours (dashed)."""
+    fig = go.Figure()
+    if history is not None and len(history):
+        fig.add_trace(go.Scatter(
+            x=history["ts"], y=history["value"], mode="lines+markers", name="Last 24 h (live)",
+            line=dict(color="#0f172a", width=2.5, shape="spline"), marker=dict(size=4),
+        ))
+    if forecast is not None and len(forecast):
+        fig.add_trace(go.Scatter(
+            x=forecast["ts"], y=forecast["value"], mode="lines+markers", name="Next 24 h (forecast)",
+            line=dict(color="#0f766e", width=2.5, dash="dash", shape="spline"),
+            marker=dict(size=4, symbol="diamond"),
+        ))
+        if len(history):
+            fig.add_vline(x=history["ts"].iloc[-1], line_dash="dot", line_color="#94a3b8")
+    fig.update_layout(title=title, xaxis_title="Time (IST)", yaxis_title="AQI (CPCB scale, 0-500)",
+                      legend=dict(orientation="h", y=-0.22), margin=dict(l=10, r=10, t=50, b=10), height=420,
+                      hovermode="x unified")
+    add_category_lines(fig)
+    return fig
+
+
 def fig_line(df: pd.DataFrame, x: str, y: str, title: str, yaxis: str = "AQI", color: str | None = None):
     fig = px.line(df, x=x, y=y, title=title, color=color)
     fig.update_layout(margin=dict(l=10, r=10, t=50, b=10), height=380, xaxis_title="Time (IST)", yaxis_title=yaxis)

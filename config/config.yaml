@@ -80,10 +80,11 @@ training:
     alpha: 0.10                    # 90% prediction intervals
 
 anomaly:
+  # Gaussian (normal-distribution) anomaly detection - Coursera ML Specialization, Course 3
   contamination: 0.02
   train_start: "2023-01-01 00:00:00"
   train_end: "2024-12-31 23:00:00"
-  n_estimators: 150
+  covariance_regularization: 0.05   # ridge added to the covariance matrix for numerical stability
   max_samples: 200000
   episode_min_hours: 6             # sustained episode: >= 6 consecutive hours at AQI >= 201
   episode_aqi_threshold: 201

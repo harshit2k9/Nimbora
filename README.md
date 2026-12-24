@@ -1,6 +1,6 @@
 # Nimbora
 
-**Nimbora** is an all-India air-quality intelligence platform: a reproducible research pipeline, a set of saved forecasting and anomaly-detection models, a research paper, and an interactive dashboard. It forecasts the CPCB National AQI (and PM2.5) at 1, 3, 6, 12 and 24 hours ahead for 350 well-covered monitoring stations across India, with 90% prediction intervals, spike intelligence and explanations.
+**Nimbora** is an all-India air-quality intelligence platform: a live public air-quality app, a reproducible research pipeline, saved forecasting and anomaly-detection models, a research paper, and developer tools. The public app shows **live air quality and a 24-hour outlook** for the chosen city and monitoring area (Open-Meteo CAMS data, free, no API key). The research pipeline forecasts the CPCB National AQI (and PM2.5) at 1, 3, 6, 12 and 24 hours ahead for 350 well-covered monitoring stations across India, using only algorithms from the **Coursera Machine Learning Specialization**: Linear Regression, Random Forest and XGBoost for forecasting, and Gaussian (normal-distribution) anomaly detection for unusual readings.
 
 > Research and demonstration project by **Harshit Kumar**. Forecasts are statistical estimates from public data and must not be used as the only basis for health or policy decisions.
 
@@ -10,9 +10,9 @@
 |---|---|---|
 | Data pipeline | `src/nimbora/data/` | Downloads public CPCB-derived data, selects stations by a coverage rule, validates and builds an hourly IST panel |
 | Features | `src/nimbora/features/` | Builds 62 leakage-safe causal features per station-hour |
-| Models | `src/nimbora/models/` | Trains XGBoost (one model per horizon), Linear Regression, Random Forest, baselines, conformal intervals and the Isolation Forest |
-| Explainability | `src/nimbora/explainability/` | Global and local SHAP explanations |
-| App | `app/` | Streamlit dashboard (8 pages) that reads saved artefacts only |
+| Models | `src/nimbora/models/` | Linear Regression, Random Forest and XGBoost (one model per horizon), simple baselines, a 90% error range, and Gaussian anomaly detection - all from the Coursera ML Specialization |
+| Research analysis | `src/nimbora/explainability/` | Optional offline research analysis (not used by the app) |
+| App | `app/` | Public Streamlit app with live air quality, a 24-hour outlook and a planner; technical tools are inside a small "For developers & researchers" section |
 | Notebook | `notebooks/Nimbora_Complete_Analysis.ipynb` | End-to-end walkthrough: data → models → evaluation → figures |
 | Research paper | `paper/` | IEEE-style LaTeX source, PDF and Markdown version |
 | Reports | `reports/` | Metrics tables (CSV/JSON), data-quality report, model card, figures |
@@ -24,7 +24,7 @@
 - **Period:** 1 January 2023 – 30 November 2026 (IST), 34,320 hourly slots per station.
 - **Stations:** 350 stations in 25 states/UTs and 180 cities, selected by requiring ≥50% hourly AQI coverage in each year 2023–2026 and ≥60% overall. 335 have coordinates and appear on maps.
 - **Target:** official CPCB hourly AQI as published (never recomputed); secondary target observed PM2.5 in µg/m³.
-- **No live API key is needed.** The app runs against the saved snapshot; freshness labels are relative to the dataset's latest timestamp (30 November 2026, 23:00 IST).
+- **Live public data needs no API key.** The public pages call the free Open-Meteo air-quality API (CAMS modelled pollutant concentrations at station coordinates) and convert them to CPCB AQI. If the internet is unavailable, the app shows the latest saved CPCB snapshot (30 November 2026, 23:00 IST). The research pages always use the saved snapshot.
 
 Raw downloads are not committed. `python -m nimbora.cli acquire` fetches them again; URLs, sizes, access date and SHA-256 checksums are recorded in `data/raw/source_metadata.json`.
 
@@ -32,11 +32,11 @@ Raw downloads are not committed. `python -m nimbora.cli acquire` fetches them ag
 
 - **Splits:** chronological — train 2023–2024, validation 2025, test 2026-01-01 to 2026-11-30 — with an *h*-hour embargo so no target crosses a split boundary. Test uses every hour with an observed target.
 - **Geographic holdouts:** 70 unseen stations and 36 stations in 20 unseen cities (seed 42), tested on 2026.
-- **Horizons:** 1, 3, 6, 12 and 24 hours; one direct XGBoost model per horizon plus two quantile models for intervals.
-- **Baselines:** persistence, seasonal naive (24 h), station × month × hour climatology with state → national fallback, Linear Regression, Random Forest.
-- **Uncertainty:** 90% conformalized quantile regression (CQR) and split conformal intervals, evaluated by coverage, width and Winkler score (split conformal is sharper at short horizons; CQR has the lower Winkler score at +12 and +24 h).
-- **Anomaly detection:** Isolation Forest on 11 causal features (per-station normalisation), fitted on 2023–2024, thresholds calibrated on 2025 held-out scores, with sustained-episode logic (≥6 consecutive hours at AQI ≥ 201) and a heuristic reference evaluation.
-- **Explainability:** SHAP for +6 h and +24 h models, global and local.
+- **Horizons:** 1, 3, 6, 12 and 24 hours; one direct XGBoost model per horizon (Coursera ML Specialization, Course 2).
+- **Baselines:** persistence, seasonal naive (24 h) and station × month × hour climatology (benchmarks, not ML models), plus Linear Regression (Course 1) and Random Forest (Course 2).
+- **Error range:** 90% range = prediction ± the 90th percentile of absolute errors on the 2025 validation year. Evaluated by coverage, width and Winkler score.
+- **Anomaly detection:** Gaussian (normal-distribution) anomaly detection (Course 3) on 11 causal features (per-station normalisation), fitted on 2023–2024, thresholds calibrated on 2025 held-out scores, with sustained-episode logic (≥6 consecutive hours at AQI ≥ 201) and a heuristic reference evaluation.
+- **Feature importance:** built-in XGBoost gain importance. No external explanation library is used by the app.
 
 All numbers are in `reports/metrics/` and in the paper (`paper/Nimbora_Research_Paper.pdf`). Headline test results are summarised in `reports/model_card.md`.
 
@@ -59,9 +59,9 @@ Recommended window size is a desktop browser (the map and charts use full width)
 
 ## Free deployment (slim app bundle)
 
-The folder `deploy/` is a self-contained bundle for free hosting: app code, runtime `nimbora` package, saved XGBoost models, compact app tables, last-9-day feature rows (no 1.2 GB `features.parquet` needed) and yearly slim history files. It has 94 files and about 299 MB; the largest file is 43 MB.
+The folder `deploy/` is a self-contained bundle for free hosting: public app code (incl. live data), runtime `nimbora` package, saved XGBoost point models, compact app tables, last-9-day feature rows (no 1.2 GB `features.parquet` needed), yearly slim history files and `.streamlit/config.toml`. It has 82 files and is about 258 MB; the largest file is 43.4 MB.
 
-- **Streamlit Community Cloud (free):** merge PR #1, then create an app from `harshit2k9/Nimbora`, branch `main`, main file `deploy/app/streamlit_app.py` (Python 3.12).
+- **Streamlit Community Cloud (free):** on `harshit2k9/Nimbora`, branch `main`, main file `deploy/app/streamlit_app.py` (Python 3.12). Merge the update into `main` and Streamlit Cloud rebuilds the live app automatically; no secrets are needed.
 - **Freebuff Sites** cannot run this bundle: it hosts static files and JavaScript/WASM only, not a Python server.
 - **Hugging Face Spaces** is not free for Streamlit now: new Streamlit Spaces run as Docker Spaces and need a paid PRO plan.
 
@@ -90,7 +90,7 @@ config/              config.yaml (all settings) and AQI standard notes
 data/                raw / interim / processed / eval artefacts (gitignored)
 docs/                methodology, data dictionary, architecture, limitations, deployment, project report, viva questions
 deploy/              slim self-contained app bundle for free hosting (built by scripts/build_app_bundle.py)
-models/              saved XGBoost, RF, LR and Isolation Forest artefacts + metadata
+models/              saved XGBoost, RF, LR and Gaussian anomaly artefacts + metadata
 notebooks/           end-to-end analysis notebook
 paper/               LaTeX source, PDF and Markdown version of the research paper
 reports/             metrics (CSV/JSON), data quality, figures, model card
@@ -99,18 +99,20 @@ src/nimbora/         installable Python package (pipeline code)
 tests/               pytest unit tests
 ```
 
-## Dashboard pages
+## Public app (made for everyone)
 
-1. **Overview** — national map with real station coordinates, latest AQI status, short-term forecast and recent anomaly alerts.
-2. **Forecast** — station and horizon selection, forecast trajectory with 90% intervals and local feature attribution.
-3. **Station Explorer** — per-station history, pollution category breakdown and station-level accuracy.
-4. **Spike Intelligence** — Isolation Forest anomaly scores, sustained episodes and data-quality flags.
-5. **Historical Analysis** — seasonal, diurnal and multi-year patterns with observation counts.
-6. **Safer Time Planner** — lower-pollution hours and days ahead for a selected station, derived from saved forecasts and historical patterns.
-7. **Model Performance** — test metrics, intervals, ablations, geographic holdouts, robustness and error analysis.
-8. **About & Data Sources** — sources, licences, coverage rules, limitations and disclaimer.
+The public home page has no sidebar clutter. A visitor picks a city and monitoring area, then sees:
 
-Every displayed number carries a unit, a timestamp, the station, and a label that distinguishes observed values from predictions.
+1. **Right now** — live AQI, CPCB category, health advice, pollutant levels and the time of the update.
+2. **Next 24 hours** — live hourly AQI chart, average, expected peak, trend and the cleanest 2-hour window.
+3. **Across major cities** — live AQI map and the most polluted and cleanest cities right now.
+4. **Plan my day** — pick an activity duration and see the cleanest hours in the next 24 hours.
+
+A small **"For developers & researchers"** section at the bottom links to the technical pages:
+Model Performance, Forecast lab, Station Explorer, Historical Analysis, Spike Intelligence,
+Time Planner (research model) and About, Data & Methods. These pages use the saved CPCB snapshot.
+
+Every displayed number carries a unit, a timestamp, the station, and a label that distinguishes live modelled values, observed values and predictions.
 
 ## Documentation
 

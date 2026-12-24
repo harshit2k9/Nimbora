@@ -77,23 +77,18 @@ horizon. Secondary target: PM2.5 concentration (µg/m³), same horizons and feat
 Hyperparameter selection uses validation MAE only; the test year is untouched until final
 evaluation. A more complex model is only used where it improves validation performance.
 
-## 6. Uncertainty quantification
+## 6. Error range
 
-- **CQR (conformalized quantile regression):** two extra XGBoost models per horizon with
-  `reg:quantileerror` at α/2 = 0.05 and 1 - α/2 = 0.95, trained on a 250,000-row systematic
-  training subsample with fixed rounds (min(best point iteration + 1, 200), learning rate 0.08).
-  Conformity scores E = max(q_lo - y, y - q_hi) on 2025 validation rows; Q is the finite-sample
-  (n+1)(1-α)/n quantile. Test interval: [q_lo - Q, q_hi + Q].
-- **Split conformal:** symmetric interval y_hat ± Q_abs with Q_abs the conformal quantile of
-  validation absolute residuals.
+- **90% error range:** the forecast plus/minus Q, where Q is the 90th percentile of absolute
+  errors on the 2025 validation year (the same quantity as a symmetric split-conformal band).
+  This is simple validation-error accounting, not a separate machine-learning algorithm.
 - **Evaluation:** empirical coverage, mean width, Winkler score (α = 0.10) on the 2026 test set;
   target coverage 0.90.
-- **Observed result:** both methods reach about 0.91 coverage. Split conformal is much narrower
-  and has the lower Winkler score at +1, +3 and +6 h (for example 34.2 vs 61.0 AQI points width
-  and 57.0 vs 70.2 Winkler at +6 h); CQR has the lower Winkler score at +12 and +24 h despite
-  being wider. The quantile models used a bounded 200-round budget, so this is reported as a
-  mixed result rather than a general advantage for CQR.
-- **PM2.5:** split-conformal symmetric intervals.
+- **Observed result:** coverage is about 0.91 at all horizons; at +6 h the mean width is 34.2 AQI
+  points and the Winkler score is 57.0. PM2.5 uses the same symmetric error range.
+- **Algorithm scope:** quantile XGBoost models (CQR) were part of the original research
+  comparison, but the app does not load or use them. Forecasting uses only Linear Regression,
+  Random Forest and XGBoost; anomaly detection uses Gaussian anomaly detection.
 
 ## 7. Statistical comparisons
 
@@ -121,22 +116,26 @@ Random Forest and Linear Regression vs persistence.
 - **Normalisation:** continuous anomaly features are standardised per station using the median
   and IQR (or standard deviation when IQR is zero) of the station's 2023-2024 rows. A high score
   therefore means "unusual for this station" rather than "high relative to the national median".
-- **Model:** RobustScaler + IsolationForest (150 trees, contamination 0.02, max_samples 200,000)
-  fitted on a 200,000-row sample of 2023-2024 rows. Thresholds: flag = 98th percentile of 2025
-  held-out scores (not in-sample training scores, which are optimistic because every training
-  point is in-bag); moderate = 98th, high = 99.5th percentile. The resulting flag rate is about
-  1.6-1.9% per year.
+- **Model:** Gaussian (normal-distribution) anomaly detection from Coursera's Machine Learning
+  Specialization (Course 3). A multivariate Gaussian mean and covariance (with ridge 0.05 for
+  numerical stability) are fitted on a 200,000-row sample of 2023-2024 normalized features. The
+  score is the negative log-likelihood (higher = more unusual). Thresholds on the 2025 held-out
+  scores: flag = 98th percentile, moderate = 98th, high = 99.5th.
+  Gaussian anomaly detection gave precision 0.140, recall 0.374 and F1 0.203 against the
+  heuristic reference on 2026.
 - **Sustained episode:** at least 6 consecutive hours at observed AQI >= 201 (Poor or worse).
   Anomalous readings inside episodes are labelled "sustained pollution episode"; others
   "isolated unusual reading".
 - **Evaluation:** against a rule-based heuristic reference on 2026 (3 h AQI change >= 60 with
   AQI >= 150, or AQI >= station training-period 99.5th percentile). This is not ground truth.
 
-## 10. Explainability
+## 10. Feature importance
 
-SHAP `TreeExplainer` on the saved temporal XGBoost models (horizons 6 and 24). Global importance
-is mean |SHAP| on a 12,000-row random sample of 2026 test rows. Local examples use the highest-AQI
-observed Delhi test row. Attribution describes model behaviour, not physical causation.
+The app shows the built-in XGBoost gain importance for each horizon model: total gain per input
+split by the summed gain of all splits. This is a standard tree-ensemble output and needs no
+external explanation library. It describes model behaviour, not physical causation. An optional
+offline research analysis script (`nimbora.explainability`) is kept for the paper but is not
+used by the app, the models or the model selection.
 
 ## 11. Reproducibility
 

@@ -28,17 +28,20 @@
 - **Residual autocorrelation:** Diebold-Mariano tests use a Newey-West correction with lag h - 1;
   with millions of paired rows, statistical significance can coexist with small practical
   differences, so MAE gaps are reported alongside p-values.
-- **Uncertainty:** conformal intervals assume exchangeability between calibration (2025) and test
-  (2026) data. Coverage can deviate when the test year has different pollution regimes. Coverage
-  is reported empirically for this test year.
+- **Error range:** the 90% error range uses 2025 validation errors and assumes future errors
+  have a similar spread. Coverage can deviate when the test year has different pollution regimes.
+  Coverage is reported empirically for this test year.
 - **Climatology baseline for unseen stations:** climatology falls back to state and national
   month-hour averages when a station is unseen; this is a weak baseline for new stations.
 - **Anomaly evaluation:** no ground-truth incident labels exist. Evaluation uses a rule-based
   heuristic reference; precision and recall measure agreement with that rule, not incident
-  detection accuracy. Observed agreement on 2026 is precision 0.178, recall 0.515 (F1 0.265).
-  Isolated anomalies may be sensor faults or genuine short spikes.
-- **SHAP attribution:** feature attribution shows how the model uses inputs. It does not prove
-  that a pollutant or weather variable caused the predicted AQI.
+  detection accuracy. Observed agreement on 2026 for Gaussian anomaly detection is precision
+  0.140, recall 0.374 (F1 0.203). Isolated anomalies may be sensor faults or genuine short spikes.
+- **Live data:** live public values come from the CAMS atmospheric model via Open-Meteo at station
+  coordinates, converted with CPCB formulas. They are modelled estimates, not official CPCB
+  monitor readings, and may differ from the local monitor.
+- **Feature importance:** XGBoost gain importance shows how the model uses inputs. It does not
+  prove that a pollutant or weather variable caused the predicted AQI.
 - **Point forecasts at 5 horizons:** the application trajectory interpolates between horizons 1,
   3, 6, 12 and 24 h for display and for safer-time window ranking; intermediate hours are not
   separately trained models.
@@ -51,11 +54,8 @@
   graph-based models for unseen-station transfer.
 - Add satellite and land-use covariates (for example aerosol optical depth, road density) to
   improve stations with sparse in-situ measurements.
-- Calibrate intervals with adaptive or weighted conformal methods to account for seasonal
-  distribution shift; on unseen cities, split-conformal coverage falls to about 0.84 at +6 h,
-  so recalibration on held-out cities is needed.
-- Improve CQR sharpness (more rounds, larger quantile subsample or stronger quantile learners);
-  with the current bounded budget, split conformal is sharper at short horizons.
+- Recalibrate the 90% error range on held-out cities for geographic transfer; on unseen cities,
+  coverage can fall below the nominal 0.90 at +6 h.
 - Evaluate anomaly detection with expert-reviewed incident logs where available.
-- Add live CPCB/OpenAQ ingestion with an API key and compare live forecasts against this
-  reproducible offline snapshot.
+- Add official live CPCB station ingestion with an API key and compare live forecasts against
+  this reproducible offline snapshot.

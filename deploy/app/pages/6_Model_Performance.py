@@ -73,21 +73,23 @@ with st.expander("Full metric table (MAE, RMSE, R², MAPE) - validation 2025 and
                "AQI variance is dominated by station differences already explained by persistence.")
 
 # ---- intervals & statistical tests -----------------------------------------------------
-st.subheader("2. Uncertainty and statistical comparison")
+st.subheader("2. Error band and statistical comparison")
 im = D.metrics_csv("interval_metrics")
 if not im.empty:
+    im = im[im["method"] == "split_conformal"].copy()
+    im["method"] = "90% error range"
     c1, c2 = st.columns([1, 1])
     with c1:
-        st.markdown("**90% prediction interval quality (test 2026)**")
+        st.markdown("**90% error range quality (test 2026)**")
         st.dataframe(im[["horizon", "method", "n", "coverage", "mean_width", "winkler"]].sort_values(["horizon", "method"]),
                      hide_index=True, width="stretch")
         figi = px.bar(im, x="horizon", y="coverage", color="method", barmode="group", range_y=[0, 1],
-                      labels={"horizon": "Horizon (hours)", "coverage": "Empirical coverage"}, title="Interval coverage (target 0.90)")
+                      labels={"horizon": "Horizon (hours)", "coverage": "Empirical coverage"}, title="Error-band coverage (target 0.90)")
         figi.add_hline(y=0.90, line_dash="dash", line_color="black")
         figi.update_layout(height=300, margin=dict(l=10, r=10, t=50, b=10), legend=dict(orientation="h", y=-0.3))
         st.plotly_chart(figi, width="stretch")
-        st.caption("CQR = conformalized quantile regression (adaptive band). Split conformal = symmetric residual band. "
-                   "Coverage close to 0.90 is desired; narrower width is better when coverage is respected.")
+        st.caption("The 90% error range is the prediction plus/minus the 90th percentile of absolute errors on the "
+                   "2025 validation year. Coverage close to 0.90 is desired; a narrower range is better when coverage is met.")
     with c2:
         dm = D.metrics_csv("dm_tests")
         if not dm.empty:
@@ -164,29 +166,23 @@ if not ea.empty:
     st.caption("Strata: target AQI category, rapid rise (observed target >= origin level + 50), input staleness (hours since last observed AQI), "
                "and season. Bias = mean(predicted - observed).")
 
-# ---- explainability -----------------------------------------------------------------------
-st.subheader("6. Explainability")
-shap6 = D.metrics_csv("shap_global_h6")
-if not shap6.empty:
-    c1, c2 = st.columns([1.2, 1])
-    with c1:
-        top = shap6.head(15).iloc[::-1]
-        fs = px.bar(top, x="mean_abs_shap", y="label", orientation="h", title="Global feature importance (mean |SHAP|, +6 h, 2026 sample)",
-                    labels={"mean_abs_shap": "Mean |SHAP value| (AQI points)", "label": ""})
-        fs.update_layout(height=430, margin=dict(l=10, r=10, t=50, b=10))
-        st.plotly_chart(fs, width="stretch")
-    with c2:
-        loc = D.metrics_json("local_explanation_h6")
-        if loc:
-            st.markdown(f"**Local example** - station `{loc['station_id']}` at `{loc['ts']}`, observed AQI {loc['observed_target']}")
-            st.markdown("Top positive contributors:")
-            for c in loc.get("top_positive", []):
-                st.write(f"- {c['label']} = {c['value']} -> +{c['shap']} AQI points")
-            st.markdown("Top negative contributors:")
-            for c in loc.get("top_negative", []):
-                st.write(f"- {c['label']} = {c['value']} -> {c['shap']} AQI points")
-            st.caption(loc.get("note", ""))
-    st.caption("Feature attribution describes how the model uses inputs. It does not show physical causation.")
+# ---- feature importance -------------------------------------------------------------------
+st.subheader("6. Feature importance (built into XGBoost)")
+try:
+    from nimbora.models.predict import xgb_feature_importance
+    sel_imp = st.selectbox("Horizon for feature importance", [1, 3, 6, 12, 24], index=2)
+    fi = xgb_feature_importance(D.forecaster("aqi"), sel_imp).to_pandas()
+    fi["gain share %"] = (fi["share"] * 100).round(1)
+    top = fi.head(15).iloc[::-1]
+    fs = px.bar(top, x="gain share %", y="label", orientation="h",
+                title=f"XGBoost gain importance (+{sel_imp} h model)",
+                labels={"gain share %": "Share of total split gain (%)", "label": ""})
+    fs.update_layout(height=430, margin=dict(l=10, r=10, t=50, b=10))
+    st.plotly_chart(fs, width="stretch")
+    st.caption("Gain importance is a standard output of XGBoost: it sums how much each input improves the trees. "
+               "It shows how the model uses inputs overall, not physical causation. No external explanation library is used.")
+except Exception as exc:  # noqa: BLE001
+    st.info(f"Feature importance is not available: {exc}")
 
 # ---- generalization, ablation, robustness ---------------------------------------------------
 st.subheader("7. Generalization, ablations and missing-data robustness")
@@ -203,7 +199,7 @@ with tabs[0]:
         st.plotly_chart(figg, width="stretch")
         gi = D.metrics_csv("geographic_interval_metrics")
         if not gi.empty:
-            st.markdown("**Conformal interval quality on held-out stations/cities**")
+            st.markdown("**90% error-range quality on held-out stations/cities**")
             st.dataframe(gi.round(3), hide_index=True, width="stretch")
         st.caption("Unseen-station and unseen-city holdouts: models are trained on 2023-2024 (80% of stations or 80% of cities), "
                    "validated on 2025, and tested on 2026 data from stations/cities never seen in training.")
@@ -240,7 +236,7 @@ with tabs[3]:
         pmi = D.metrics_csv("pm25_interval_metrics")
         if not pmi.empty:
             st.dataframe(pmi.round(3), hide_index=True, width="stretch")
-        st.caption("PM2.5 concentration forecasts (ug/m3) use XGBoost with split-conformal symmetric intervals. "
+        st.caption("PM2.5 concentration forecasts (ug/m3) use XGBoost with a 90% error range from 2025 validation errors. "
                    "Evaluation on chronological 2026 test data.")
     else:
         st.info("PM2.5 results are not available yet.")
@@ -248,11 +244,12 @@ with tabs[4]:
     an = D.metrics_json("anomaly_eval")
     if an:
         h = an["heuristic_reference_eval_2026"]
-        st.markdown(f"**Isolation Forest** (contamination {an['contamination']}, {an['n_estimators']} trees, trained on {an['n_train_samples']:,} rows "
+        st.markdown(f"**{an.get('model', 'Gaussian anomaly detection')}** (flag rate {an['contamination']:.0%}, covariance ridge "
+                    f"{an.get('covariance_regularization', 0.05)}, trained on {an['n_train_samples']:,} rows "
                     f"from {an['train_period'][0]} to {an['train_period'][1]})")
         st.markdown(f"Heuristic reference evaluation on 2026: precision **{h['precision']:.3f}**, recall **{h['recall']:.3f}**, F1 **{h['f1']:.3f}** "
                     f"({h['evaluated_rows']:,} scored hours).")
-        st.caption(h["note"] + " Reference rule: " + h["rule"])
+        st.caption(an.get("algorithm", "") + ". " + h["note"] + " Reference rule: " + h["rule"])
         st.markdown(f"Sustained episode rule: at least {an['episode_rule']['min_hours']} consecutive hours with AQI >= {int(an['episode_rule']['aqi_threshold'])}. "
                     f"Episodes detected: {an['episode_rule']['n_episodes']:,}.")
     else:
@@ -278,8 +275,7 @@ if meta_file.exists():
     rows = []
     for h_str, info in mj["horizons"].items():
         rows.append({"horizon": int(h_str), "xgb_best_iteration": info.get("best_iteration"),
-                     "cqr_calibration_q": round(info["conformal"]["cqr_q"], 2),
-                     "split_conformal_q": round(info["split_q"], 2),
+                     "error_band_q_90": round(info.get("split_q", float("nan")), 2),
                      "n_train_rows": info.get("n_train_rows"), "n_test_rows": info.get("n_test_rows"),
                      "trained_utc": info.get("trained_utc")})
     st.markdown("**Saved model artefacts (temporal experiment, AQI)**")

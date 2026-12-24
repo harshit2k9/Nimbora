@@ -1,5 +1,7 @@
 {
-  "model": "IsolationForest",
+  "model": "Gaussian anomaly detection",
+  "algorithm": "Multivariate Gaussian (normal) density estimation on 11 causal features; score = negative log-likelihood",
+  "course_reference": "Coursera Machine Learning Specialization, Course 3 (Unsupervised Learning) - Anomaly Detection",
   "features": [
     "aqi_val",
     "aqi_diff_1",
@@ -14,18 +16,18 @@
     "aqi_gap_h"
   ],
   "contamination": 0.02,
-  "n_estimators": 150,
+  "covariance_regularization": 0.05,
   "train_period": [
     "2023-01-01 00:00:00",
     "2024-12-31 23:00:00"
   ],
   "n_train_samples": 200000,
   "thresholds": {
-    "flag": 0.4549150764942169,
-    "moderate": 0.4549150764942169,
-    "high": 0.517471969127655
+    "flag": 36.45015335083008,
+    "moderate": 36.45015335083008,
+    "high": 121.22456359863281
   },
-  "threshold_calibration": "2025 held-out scores from the forest fitted on 2023-2024 (98th / 98th / 99.5th percentiles); continuous features are normalized per station using 2023-2024 median and IQR",
+  "threshold_calibration": "2025 held-out scores from the Gaussian fitted on 2023-2024 (98th / 98th / 99.5th percentiles); continuous features are normalized per station using 2023-2024 median and IQR",
   "seasonality_and_causality": "Features use only observations at or before each timestamp (forward-fill limit 3h). Continuous features are normalized per station with median and IQR (or standard deviation when IQR is zero) from the 2023-2024 baseline, so a high score means unusual for that station.",
   "episode_rule": {
     "aqi_threshold": 201.0,
@@ -36,11 +38,11 @@
     "note": "Rule-based heuristic reference, not ground-truth incident labels.",
     "rule": "AQI change over 3h >= 60 with AQI >= 150, or AQI >= station training-period 99.5th percentile",
     "evaluated_rows": 2560465,
-    "true_positives": 7884,
-    "false_positives": 36377,
-    "false_negatives": 7420,
-    "precision": 0.1781,
-    "recall": 0.5152,
-    "f1": 0.2647
+    "true_positives": 5721,
+    "false_positives": 35282,
+    "false_negatives": 9583,
+    "precision": 0.1395,
+    "recall": 0.3738,
+    "f1": 0.2032
   }
 }
