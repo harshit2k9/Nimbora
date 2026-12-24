@@ -87,9 +87,16 @@ class NimboraForecaster:
         for h in self.horizons:
             ts = origin + timedelta(hours=h)
             p = float(preds[f"pred_h{h}"])
+            lo, hi = float(preds[f"lo_h{h}"]), float(preds[f"hi_h{h}"])
+            # Keep intervals inside the valid physical range: PM2.5 >= 0; AQI on the CPCB 0-500 scale.
+            if self.target == "pm25":
+                lo = max(0.0, lo)
+            elif self.target == "aqi":
+                lo = max(0.0, min(lo, 500.0))
+                hi = max(0.0, min(hi, 500.0))
             rows.append({
                 "ts": ts, "horizon_h": h, "target": self.target,
-                "predicted": p, "lower": float(preds[f"lo_h{h}"]), "upper": float(preds[f"hi_h{h}"]),
+                "predicted": p, "lower": lo, "upper": hi,
                 "category": aqi_category(p),
             })
         return pl.DataFrame(rows)
