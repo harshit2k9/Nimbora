@@ -1,4 +1,6 @@
-# Nimbora - pinned core dependencies (Python 3.12)
+# Compatibility constraints for the Python 3.12 runtime.
+# These are version ranges, not a fully resolved lockfile.
+# pyproject.toml is the canonical source for package metadata and dependencies.
 pandas>=2.2,<3
 numpy>=2.0,<3
 pyarrow>=18,<25
