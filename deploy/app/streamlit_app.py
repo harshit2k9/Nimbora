@@ -26,12 +26,12 @@ from nimbora.utils.aqi import CATEGORY_BREAKPOINTS, CATEGORY_COLORS, CATEGORY_NA
 st.set_page_config(page_title="Nimbora | Live India Air Quality", page_icon="🌤️", layout="wide",
                    initial_sidebar_state="collapsed")
 # ---- header and top navigation ---------------------------------------------------------
-render_topbar("home")
+topbar_slot = st.empty()
+stations_df = D.stations()
+station_row = location_picker(stations_df, geo_key="home")
+render_topbar("home", container=topbar_slot)
 st.markdown("<p class='nb-tag' style='margin: 0 0 4px 0'>Live air quality and 24-hour outlook for India</p>",
             unsafe_allow_html=True)
-
-stations_df = D.stations()
-station_row = location_picker(stations_df)
 station_name = str(station_row["Station Name"])
 city, state = str(station_row["City"]), str(station_row["State"])
 lat, lon = station_row.get("latitude"), station_row.get("longitude")

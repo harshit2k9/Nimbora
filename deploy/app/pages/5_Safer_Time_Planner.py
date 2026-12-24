@@ -19,24 +19,29 @@ if str(APP_DIR.parent) not in sys.path:
 from components import data as D  # noqa: E402
 from components.charts import add_category_lines  # noqa: E402
 from components.metrics import badge  # noqa: E402
-from components.ui import render_topbar  # noqa: E402
+from components.ui import get_selected_station, render_topbar, set_selected_station  # noqa: E402
 from nimbora.utils.aqi import aqi_category  # noqa: E402
 
 st.set_page_config(page_title="Safer-Time Planner | Nimbora", layout="wide", initial_sidebar_state="collapsed")
-render_topbar("planner")
+topbar_slot = st.empty()
 st.title("🕒 Safer-Time Planner")
 st.caption("Rank upcoming time windows by predicted AQI for a chosen station. This is a relative comparison among forecast "
            "windows, not a safety guarantee and not medical advice.")
 
 stations_df = D.stations()
+selected_row = get_selected_station(stations_df)
 if not D.model_available("aqi"):
+    render_topbar("planner", container=topbar_slot)
     st.error("No AQI forecast model is available. The planner withholds recommendations when forecasts are unavailable.")
     st.stop()
 
 c1, c2, c3 = st.columns(3)
-station_name = c1.selectbox("Station", sorted(stations_df["Station Name"].tolist()),
-                            index=sorted(stations_df["Station Name"].tolist()).index(st.session_state.get("global_station"))
-                            if st.session_state.get("global_station") in stations_df["Station Name"].tolist() else 0)
+options = sorted(stations_df["Station Name"].tolist())
+sel_name = str(selected_row["Station Name"])
+station_name = c1.selectbox("Station", options, index=options.index(sel_name) if sel_name in options else 0)
+if station_name != sel_name:
+    selected_row = set_selected_station(stations_df, station_name=station_name)
+render_topbar("planner", container=topbar_slot)
 window_h = c2.selectbox("Activity window duration", [1, 2, 3], index=1, format_func=lambda x: f"{x} hour(s)")
 max_width = c3.slider("Maximum acceptable 90% interval width (AQI points)", 40, 300, int(D.CFG["safer_time"]["max_aqi_uncertainty_width"]), 10,
                       help="If the best window's predicted interval is wider than this, no recommendation is shown.")

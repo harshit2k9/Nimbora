@@ -19,24 +19,28 @@ if str(APP_DIR.parent) not in sys.path:
 from components import data as D  # noqa: E402
 from components.charts import fig_forecast  # noqa: E402
 from components.metrics import badge, category_advice, disclaimer  # noqa: E402
-from components.ui import render_topbar  # noqa: E402
+from components.ui import get_selected_station, render_topbar, set_selected_station  # noqa: E402
 from nimbora.models.predict import xgb_feature_importance  # noqa: E402
 from nimbora.utils.aqi import aqi_category  # noqa: E402
 
 st.set_page_config(page_title="Forecast | Nimbora", layout="wide", initial_sidebar_state="collapsed")
-render_topbar("forecast")
+topbar_slot = st.empty()
 st.title("🔮 Forecast")
 st.caption("Station-level forecasts from saved models. Predicted values are clearly separated from observed measurements.")
 
 stations_df = D.stations()
+selected_row = get_selected_station(stations_df)
 ALL = "All stations"
 
 c1, c2, c3, c4 = st.columns([2, 1, 1, 1.4])
 state_filter = c1.selectbox("Filter by state", [ALL] + sorted(stations_df["State"].unique()))
 cand = stations_df if state_filter == ALL else stations_df[stations_df["State"] == state_filter]
-station_name = c2.selectbox("Station", sorted(cand["Station Name"].tolist()),
-                            index=sorted(cand["Station Name"].tolist()).index(st.session_state.get("global_station"))
-                            if st.session_state.get("global_station") in cand["Station Name"].tolist() else 0)
+options = sorted(cand["Station Name"].tolist())
+sel_name = str(selected_row["Station Name"])
+station_name = c2.selectbox("Station", options, index=options.index(sel_name) if sel_name in options else 0)
+if station_name != sel_name:
+    selected_row = set_selected_station(stations_df, station_name=station_name)
+render_topbar("forecast", container=topbar_slot)
 target = c3.selectbox("Target variable", ["AQI", "PM2.5 (ug/m3)"])
 target_key = "aqi" if target == "AQI" else "pm25"
 horizon = c4.selectbox("Forecast horizon (hours)", [1, 3, 6, 12, 24], index=2)

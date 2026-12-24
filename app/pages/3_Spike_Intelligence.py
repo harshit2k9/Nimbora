@@ -19,34 +19,49 @@ if str(APP_DIR.parent) not in sys.path:
 
 from components import data as D  # noqa: E402
 from components.charts import aqi_color, fig_station_map  # noqa: E402
-from components.ui import render_topbar  # noqa: E402
+from components.ui import get_selected_station, render_topbar, set_selected_station  # noqa: E402
 
 st.set_page_config(page_title="Spike Intelligence | Nimbora", layout="wide", initial_sidebar_state="collapsed")
-render_topbar("spikes")
+topbar_slot = st.empty()
 st.title("📈 Spike Intelligence")
 st.caption("Unusual pollution readings detected by Gaussian anomaly detection on causal pollution features. "
            "An anomaly is a statistical signal, not proof of an incident or of a specific emission source.")
 
+stations_df = D.stations()
+selected_row = get_selected_station(stations_df)
 ev = D.anomaly_events()
 if ev.empty:
+    render_topbar("spikes", container=topbar_slot)
     st.warning("Anomaly outputs are not available. Run `python -m nimbora.cli anomaly` first.")
     st.stop()
 
 ev["ts"] = pd.to_datetime(ev["ts"])
 snapshot = D.dataset_snapshot_time()
 min_d, max_d = ev["ts"].min().date(), ev["ts"].max().date()
-
+sel_state, sel_city, sel_name = str(selected_row["State"]), str(selected_row["City"]), str(selected_row["Station Name"])
+state_opts = ["All"] + sorted(ev["State"].dropna().unique().tolist())
+if st.session_state.get("spike_state") not in state_opts:
+    st.session_state["spike_state"] = sel_state if sel_state in state_opts else "All"
 with st.expander("Filters", expanded=True):
     f1, f2, f3, f4, f5 = st.columns([1.2, 1.2, 1.3, 1.2, 1.3])
-    state = f1.selectbox("State", ["All"] + sorted(ev["State"].dropna().unique().tolist()))
+    state = f1.selectbox("State", state_opts, key="spike_state")
     ev_s = ev if state == "All" else ev[ev["State"] == state]
-    city = f2.selectbox("City", ["All"] + sorted(ev_s["City"].dropna().unique().tolist()))
+    city_opts = ["All"] + sorted(ev_s["City"].dropna().unique().tolist())
+    if st.session_state.get("spike_city") not in city_opts:
+        st.session_state["spike_city"] = sel_city if sel_city in city_opts else "All"
+    city = f2.selectbox("City", city_opts, key="spike_city")
     ev_c = ev_s if city == "All" else ev_s[ev_s["City"] == city]
-    station = f3.selectbox("Station", ["All"] + sorted(ev_c["station_name"].dropna().unique().tolist()))
+    station_opts = ["All"] + sorted(ev_c["station_name"].dropna().unique().tolist())
+    if st.session_state.get("spike_station") not in station_opts:
+        st.session_state["spike_station"] = sel_name if sel_name in station_opts else "All"
+    station = f3.selectbox("Station", station_opts, key="spike_station")
     sev = f4.multiselect("Severity", ["low", "moderate", "high"], default=["low", "moderate", "high"])
     dates = f5.date_input("Date range", value=(max(min_d, max_d - pd.Timedelta(days=90)) if isinstance(max_d - min_d, pd.Timedelta) else min_d, max_d),
                           min_value=min_d, max_value=max_d)
 
+if station != "All" and station != sel_name:
+    selected_row = set_selected_station(stations_df, station_name=station)
+render_topbar("spikes", container=topbar_slot)
 flt = ev_c
 if station != "All":
     flt = flt[flt["station_name"] == station]

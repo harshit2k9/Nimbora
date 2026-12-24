@@ -127,12 +127,16 @@ these flags.
 
 ## Verification done for this bundle
 
-- Built with `python scripts/build_app_bundle.py`: 84 files, 257.7 MB, largest file 43.4 MB.
+- Built with `python scripts/build_app_bundle.py`: 85 files, 257.7 MB, largest file 43.4 MB.
 - Started from the repository root with main file `deploy/app/streamlit_app.py` (same setup as
   Streamlit Cloud, Python 3.12, clean virtual environment without the editable package).
 - Browser checks: home page loaded live Open-Meteo data (Delhi, updated 24 Dec 2026 11:30 IST,
   AQI 416, pollutant cards, 24-hour chart, live 30-city map), no sidebar and no Streamlit
-  exceptions. The top bar on every page shows links to all nine pages and highlights the current page.
+  exceptions. The top bar on every page shows links to all nine pages, highlights the current page,
+  stays visible when the page scrolls and is not covered by the Streamlit header (the header is hidden).
+- The selected city and monitoring area persist across top-bar navigation through the `station` URL
+  query parameter. **Use my location** asks the browser for location permission, finds the nearest
+  monitoring centre in memory and selects it; the coordinates are not saved.
 - All technical pages loaded with no Streamlit exceptions and no sidebar: Plan My Day, Forecast,
   Station Explorer, Spike Intelligence, Historical Analysis, Safer-Time Planner,
   Model Performance and About & Data Sources.

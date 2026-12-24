@@ -18,16 +18,17 @@ if str(APP_DIR.parent) not in sys.path:
 from components import data as D  # noqa: E402
 from components.charts import fig_line, fig_station_map  # noqa: E402
 from components.metrics import badge  # noqa: E402
-from components.ui import render_topbar  # noqa: E402
+from components.ui import get_selected_station, render_topbar, set_selected_station  # noqa: E402
 from nimbora.geospatial.stations import nearest_stations  # noqa: E402
 from nimbora.utils.aqi import aqi_category  # noqa: E402
 
 st.set_page_config(page_title="Station Explorer | Nimbora", layout="wide", initial_sidebar_state="collapsed")
-render_topbar("stations")
+topbar_slot = st.empty()
 st.title("🗺️ Station Explorer")
 st.caption("Search, inspect and compare monitoring stations. Station-level data does not describe street-level exposure.")
 
 stations_df = D.stations()
+selected_row = get_selected_station(stations_df)
 state_df = D.latest_state()
 snapshot = D.dataset_snapshot_time()
 
@@ -47,7 +48,12 @@ with right:
     st.plotly_chart(fig_station_map(state_df, label_col="station_name", height=320), width="stretch")
 
 st.divider()
-station_name = st.selectbox("Select a station", flt["Station Name"].tolist() if len(flt) else stations_df["Station Name"].tolist())
+options = sorted(stations_df["Station Name"].tolist())
+sel_name = str(selected_row["Station Name"])
+station_name = st.selectbox("Select a station", options, index=options.index(sel_name) if sel_name in options else 0)
+if station_name != sel_name:
+    selected_row = set_selected_station(stations_df, station_name=station_name)
+render_topbar("stations", container=topbar_slot)
 st_row = stations_df[stations_df["Station Name"] == station_name].iloc[0]
 sid = st_row["Station ID"]
 st_latest = state_df[state_df["station_id"] == sid]

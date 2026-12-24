@@ -25,12 +25,12 @@ from nimbora.utils.aqi import aqi_category  # noqa: E402
 
 st.set_page_config(page_title="Plan My Day | Nimbora", page_icon="🗓️", layout="wide",
                    initial_sidebar_state="collapsed")
-render_topbar("plan")
+topbar_slot = st.empty()
+stations_df = D.stations()
+station_row = location_picker(stations_df, geo_key="plan")
+render_topbar("plan", container=topbar_slot)
 st.markdown("<p class='nb-tag' style='margin: 0 0 4px 0'>🗓️ Plan my day — pick a cleaner time for outdoor activity in the next 24 hours</p>",
             unsafe_allow_html=True)
-
-stations_df = D.stations()
-station_row = location_picker(stations_df)
 station_name = str(station_row["Station Name"])
 city, state = str(station_row["City"]), str(station_row["State"])
 lat, lon = station_row.get("latitude"), station_row.get("longitude")

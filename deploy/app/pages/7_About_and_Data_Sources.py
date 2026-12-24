@@ -120,8 +120,9 @@ st.markdown("""
 
 st.subheader("Privacy statement")
 st.markdown("""
-Nimbora does not collect, store or process precise personal location. The nearest-station lookup runs in memory on the entered
-coordinates or selected station and is not saved. No accounts, cookies or third-party trackers are used by this application.
+Nimbora does not collect, store or process precise personal location. When you press **Use my location**, your browser asks
+for location access. Your coordinates are used only in memory to find the nearest monitoring centre and are not saved. You can
+also pick a city and monitoring area manually. No accounts, cookies or third-party trackers are used by this application.
 """)
 
 st.subheader("Health and forecasting disclaimer")

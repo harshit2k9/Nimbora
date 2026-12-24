@@ -109,8 +109,10 @@ The public home page has no sidebar clutter. A visitor picks a city and monitori
 4. **Plan my day** — pick an activity duration and see the cleanest hours in the next 24 hours.
 
 A **top bar** on every page gives all users direct access to every feature: Home, Plan my day,
-Forecast, Stations, Spikes, History, Planner, Performance and About. The research pages use the
-saved CPCB dataset snapshot.
+Forecast, Stations, Spikes, History, Planner, Performance and About. The selected city and
+monitoring area stay active when you move between pages from the top bar, and **Use my location**
+asks the browser for location access and selects the nearest monitoring centre. The research pages
+use the saved CPCB dataset snapshot.
 
 Every displayed number carries a unit, a timestamp, the station, and a label that distinguishes live modelled values, observed values and predictions.
 
