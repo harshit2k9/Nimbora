@@ -33,3 +33,9 @@ paper/main.out
 paper/main.log
 paper/main.xdv
 paper/paper_md.tex
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.key
