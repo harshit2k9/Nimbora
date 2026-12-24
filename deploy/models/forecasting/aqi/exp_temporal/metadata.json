@@ -1,0 +1,477 @@
+{
+  "target": "aqi",
+  "experiment": "temporal",
+  "features": [
+    "aqi_lag_1",
+    "aqi_lag_2",
+    "aqi_lag_3",
+    "aqi_lag_6",
+    "aqi_lag_12",
+    "aqi_lag_24",
+    "aqi_diff_1",
+    "aqi_diff_3",
+    "aqi_diff_6",
+    "aqi_diff_24",
+    "aqi_roll_mean_6",
+    "aqi_roll_mean_12",
+    "aqi_roll_mean_24",
+    "aqi_roll_mean_72",
+    "aqi_roll_std_24",
+    "aqi_roll_min_24",
+    "aqi_roll_max_24",
+    "aqi_age_h",
+    "aqi_obs_frac_24",
+    "aqi_obs_frac_72",
+    "pm25_cur",
+    "pm25_lag_1",
+    "pm25_lag_3",
+    "pm25_lag_24",
+    "pm25_roll_mean_24",
+    "pm25_roll_mean_72",
+    "pm25_obs_frac_24",
+    "pm10_cur",
+    "pm10_lag_1",
+    "pm10_lag_24",
+    "pm10_roll_mean_24",
+    "pm25_pm10_ratio",
+    "no2_cur",
+    "no2_lag_1",
+    "no2_roll_mean_24",
+    "o3_cur",
+    "o3_roll_mean_24",
+    "so2_cur",
+    "co_cur",
+    "nh3_cur",
+    "at_cur",
+    "rh_cur",
+    "ws_cur",
+    "wd_sin",
+    "wd_cos",
+    "rf_cur",
+    "at_roll_mean_24",
+    "rh_roll_mean_24",
+    "ws_roll_mean_24",
+    "rf_roll_sum_6",
+    "weather_missing_frac_24",
+    "hour_sin",
+    "hour_cos",
+    "dow_sin",
+    "dow_cos",
+    "month_sin",
+    "month_cos",
+    "doy_sin",
+    "doy_cos",
+    "is_weekend",
+    "latitude",
+    "longitude"
+  ],
+  "horizons": {
+    "1": {
+      "best_iteration": 503,
+      "xgb_params": {
+        "name": "B",
+        "max_depth": 8,
+        "learning_rate": 0.05,
+        "min_child_weight": 30,
+        "subsample": 0.8,
+        "colsample_bytree": 0.7,
+        "reg_lambda": 1.0
+      },
+      "rf_params": {
+        "n_estimators": 60,
+        "max_depth": 14,
+        "min_samples_leaf": 60,
+        "max_features": 0.35
+      },
+      "n_train_rows": 1330486,
+      "n_test_rows": 2538046,
+      "conformal": {
+        "alpha": 0.1,
+        "cqr_q": -2.320384979248047,
+        "best_iteration_q": 199,
+        "q_rounds": 200
+      },
+      "split_q": 4.009796142578125,
+      "val_metrics": {
+        "persistence": {
+          "n": 1355222,
+          "mae": 2.0811,
+          "rmse": 7.1221,
+          "r2": 0.9912,
+          "mape": 1.9909
+        },
+        "seasonal_naive": {
+          "n": 1355222,
+          "mae": 19.9702,
+          "rmse": 32.6383,
+          "r2": 0.8159,
+          "mape": 19.3852
+        },
+        "climatology": {
+          "n": 1355222,
+          "mae": 49.1195,
+          "rmse": 71.4678,
+          "r2": 0.1171,
+          "mape": 57.4358
+        },
+        "linear_regression": {
+          "n": 1355222,
+          "mae": 2.7218,
+          "rmse": 8.0172,
+          "r2": 0.9889,
+          "mape": 2.9067
+        },
+        "random_forest": {
+          "n": 1355222,
+          "mae": 2.1203,
+          "rmse": 7.1895,
+          "r2": 0.9911,
+          "mape": 2.1544
+        },
+        "xgboost": {
+          "n": 1355222,
+          "mae": 2.0337,
+          "rmse": 6.4358,
+          "r2": 0.9928,
+          "mape": 2.0122
+        }
+      },
+      "train_seconds": 328.8,
+      "trained_utc": "2026-12-23T14:55:05.461630"
+    },
+    "3": {
+      "best_iteration": 840,
+      "xgb_params": {
+        "name": "B",
+        "max_depth": 8,
+        "learning_rate": 0.05,
+        "min_child_weight": 30,
+        "subsample": 0.8,
+        "colsample_bytree": 0.7,
+        "reg_lambda": 1.0
+      },
+      "rf_params": {
+        "n_estimators": 60,
+        "max_depth": 14,
+        "min_samples_leaf": 60,
+        "max_features": 0.35
+      },
+      "n_train_rows": 1334949,
+      "n_test_rows": 2537398,
+      "conformal": {
+        "alpha": 0.1,
+        "cqr_q": -2.813030242919922,
+        "best_iteration_q": 199,
+        "q_rounds": 200
+      },
+      "split_q": 9.6988525390625,
+      "val_metrics": {
+        "persistence": {
+          "n": 1354914,
+          "mae": 5.2292,
+          "rmse": 11.7164,
+          "r2": 0.9763,
+          "mape": 5.0973
+        },
+        "seasonal_naive": {
+          "n": 1354914,
+          "mae": 20.2239,
+          "rmse": 32.8162,
+          "r2": 0.8138,
+          "mape": 19.6741
+        },
+        "climatology": {
+          "n": 1354914,
+          "mae": 49.1431,
+          "rmse": 71.4755,
+          "r2": 0.1169,
+          "mape": 57.4964
+        },
+        "linear_regression": {
+          "n": 1354914,
+          "mae": 5.7872,
+          "rmse": 12.1876,
+          "r2": 0.9743,
+          "mape": 6.1411
+        },
+        "random_forest": {
+          "n": 1354914,
+          "mae": 4.4607,
+          "rmse": 10.2641,
+          "r2": 0.9818,
+          "mape": 4.5644
+        },
+        "xgboost": {
+          "n": 1354914,
+          "mae": 4.3185,
+          "rmse": 9.4933,
+          "r2": 0.9844,
+          "mape": 4.4026
+        }
+      },
+      "train_seconds": 503.9,
+      "trained_utc": "2026-12-23T15:03:29.376518"
+    },
+    "6": {
+      "best_iteration": 784,
+      "xgb_params": {
+        "name": "B",
+        "max_depth": 8,
+        "learning_rate": 0.05,
+        "min_child_weight": 30,
+        "subsample": 0.8,
+        "colsample_bytree": 0.7,
+        "reg_lambda": 1.0
+      },
+      "rf_params": {
+        "n_estimators": 60,
+        "max_depth": 14,
+        "min_samples_leaf": 60,
+        "max_features": 0.35
+      },
+      "n_train_rows": 1330753,
+      "n_test_rows": 2536425,
+      "conformal": {
+        "alpha": 0.1,
+        "cqr_q": -3.0128135681152344,
+        "best_iteration_q": 199,
+        "q_rounds": 200
+      },
+      "split_q": 17.079254150390625,
+      "val_metrics": {
+        "persistence": {
+          "n": 1352276,
+          "mae": 8.9545,
+          "rmse": 16.807,
+          "r2": 0.9511,
+          "mape": 8.8427
+        },
+        "seasonal_naive": {
+          "n": 1352276,
+          "mae": 20.4885,
+          "rmse": 33.0059,
+          "r2": 0.8113,
+          "mape": 20.0051
+        },
+        "climatology": {
+          "n": 1352276,
+          "mae": 49.0633,
+          "rmse": 71.3594,
+          "r2": 0.1179,
+          "mape": 57.4386
+        },
+        "linear_regression": {
+          "n": 1352276,
+          "mae": 9.3643,
+          "rmse": 16.5709,
+          "r2": 0.9524,
+          "mape": 9.971
+        },
+        "random_forest": {
+          "n": 1352276,
+          "mae": 7.6811,
+          "rmse": 14.2148,
+          "r2": 0.965,
+          "mape": 7.9432
+        },
+        "xgboost": {
+          "n": 1352276,
+          "mae": 7.312,
+          "rmse": 13.1291,
+          "r2": 0.9701,
+          "mape": 7.5288
+        }
+      },
+      "train_seconds": 428.4,
+      "trained_utc": "2026-12-23T15:10:37.770449"
+    },
+    "12": {
+      "best_iteration": 502,
+      "xgb_params": {
+        "name": "B",
+        "max_depth": 8,
+        "learning_rate": 0.05,
+        "min_child_weight": 30,
+        "subsample": 0.8,
+        "colsample_bytree": 0.7,
+        "reg_lambda": 1.0
+      },
+      "rf_params": {
+        "n_estimators": 60,
+        "max_depth": 14,
+        "min_samples_leaf": 60,
+        "max_features": 0.35
+      },
+      "n_train_rows": 1335164,
+      "n_test_rows": 2534474,
+      "conformal": {
+        "alpha": 0.1,
+        "cqr_q": -3.0097274780273438,
+        "best_iteration_q": 199,
+        "q_rounds": 200
+      },
+      "split_q": 28.471160888671875,
+      "val_metrics": {
+        "persistence": {
+          "n": 1351340,
+          "mae": 14.5584,
+          "rmse": 24.6165,
+          "r2": 0.895,
+          "mape": 14.4337
+        },
+        "seasonal_naive": {
+          "n": 1351340,
+          "mae": 20.945,
+          "rmse": 33.5168,
+          "r2": 0.8053,
+          "mape": 20.5362
+        },
+        "climatology": {
+          "n": 1351340,
+          "mae": 49.1196,
+          "rmse": 71.3918,
+          "r2": 0.1167,
+          "mape": 57.5607
+        },
+        "linear_regression": {
+          "n": 1351340,
+          "mae": 14.6671,
+          "rmse": 23.2038,
+          "r2": 0.9067,
+          "mape": 15.6574
+        },
+        "random_forest": {
+          "n": 1351340,
+          "mae": 12.6723,
+          "rmse": 20.6546,
+          "r2": 0.9261,
+          "mape": 13.0746
+        },
+        "xgboost": {
+          "n": 1351340,
+          "mae": 12.094,
+          "rmse": 19.4209,
+          "r2": 0.9346,
+          "mape": 12.3978
+        }
+      },
+      "train_seconds": 335.5,
+      "trained_utc": "2026-12-23T15:16:13.316476"
+    },
+    "24": {
+      "best_iteration": 141,
+      "xgb_params": {
+        "name": "B",
+        "max_depth": 8,
+        "learning_rate": 0.05,
+        "min_child_weight": 30,
+        "subsample": 0.8,
+        "colsample_bytree": 0.7,
+        "reg_lambda": 1.0
+      },
+      "rf_params": {
+        "n_estimators": 60,
+        "max_depth": 14,
+        "min_samples_leaf": 60,
+        "max_features": 0.35
+      },
+      "n_train_rows": 1334424,
+      "n_test_rows": 2530580,
+      "conformal": {
+        "alpha": 0.1,
+        "cqr_q": -4.1308135986328125,
+        "best_iteration_q": 141,
+        "q_rounds": 142
+      },
+      "split_q": 46.635719299316406,
+      "val_metrics": {
+        "persistence": {
+          "n": 1349461,
+          "mae": 21.4445,
+          "rmse": 34.2385,
+          "r2": 0.7967,
+          "mape": 21.1345
+        },
+        "seasonal_naive": {
+          "n": 1349461,
+          "mae": 21.4445,
+          "rmse": 34.2385,
+          "r2": 0.7967,
+          "mape": 21.1345
+        },
+        "climatology": {
+          "n": 1349461,
+          "mae": 49.073,
+          "rmse": 71.3576,
+          "r2": 0.1168,
+          "mape": 57.5004
+        },
+        "linear_regression": {
+          "n": 1349461,
+          "mae": 21.5103,
+          "rmse": 32.119,
+          "r2": 0.8211,
+          "mape": 23.1486
+        },
+        "random_forest": {
+          "n": 1349461,
+          "mae": 19.9357,
+          "rmse": 30.5201,
+          "r2": 0.8384,
+          "mape": 20.8051
+        },
+        "xgboost": {
+          "n": 1349461,
+          "mae": 19.6334,
+          "rmse": 29.8533,
+          "r2": 0.8454,
+          "mape": 20.4361
+        }
+      },
+      "train_seconds": 332.8,
+      "trained_utc": "2026-12-23T15:21:46.135394"
+    }
+  },
+  "splits": {
+    "train_start": "2023-01-01 00:00:00",
+    "train_end": "2024-12-31 23:00:00",
+    "val_start": "2025-01-01 00:00:00",
+    "val_end": "2025-12-31 23:00:00",
+    "test_start": "2026-01-01 00:00:00",
+    "test_end": "2026-11-30 23:00:00",
+    "train_origin_stride": 4,
+    "val_origin_stride": 2,
+    "test_origin_stride": 1,
+    "rf_train_rows": 250000,
+    "lr_train_rows": 700000,
+    "ablation_train_stride": 16,
+    "group_holdout_fraction": 0.2,
+    "missingness_rates": [
+      0.0,
+      0.25,
+      0.5,
+      0.75
+    ],
+    "missingness_stations": 45,
+    "xgb": {
+      "n_estimators": 900,
+      "learning_rate": 0.04,
+      "max_depth": 8,
+      "min_child_weight": 20,
+      "subsample": 0.8,
+      "colsample_bytree": 0.8,
+      "reg_lambda": 1.0,
+      "early_stopping_rounds": 40
+    },
+    "rf": {
+      "n_estimators": 60,
+      "max_depth": 14,
+      "min_samples_leaf": 60,
+      "max_features": 0.35
+    },
+    "uncertainty": {
+      "alpha": 0.1
+    }
+  },
+  "aqi_standard": "CPCB National Air Quality Index (India, 0-500 scale)"
+}

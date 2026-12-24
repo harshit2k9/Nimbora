@@ -40,7 +40,10 @@ def latest_state() -> pd.DataFrame:
 
 @st.cache_data(show_spinner=False)
 def station_panel(station_id: str, start: str | None = None, end: str | None = None) -> pd.DataFrame:
-    lf = pl.scan_parquet(INTERIM / "hourly_panel.parquet").filter(pl.col("station_id") == station_id)
+    files = sorted(INTERIM.glob("hourly_panel*.parquet"))
+    if not files:
+        return pd.DataFrame()
+    lf = pl.scan_parquet([str(f) for f in files]).filter(pl.col("station_id") == station_id)
     if start:
         lf = lf.filter(pl.col("ts") >= datetime.fromisoformat(start))
     if end:
@@ -66,10 +69,14 @@ def episodes() -> pd.DataFrame:
 
 @st.cache_data(show_spinner=False)
 def high_pollution_windows(station_id: str | None = None) -> pd.DataFrame:
+    pq = PROCESSED / "app_high_pollution_windows.parquet"
     p = PROCESSED / "app_high_pollution_windows.csv"
-    if not p.exists():
+    if pq.exists():
+        lf = pl.scan_parquet(pq)
+    elif p.exists():
+        lf = pl.scan_csv(p)
+    else:
         return pd.DataFrame()
-    lf = pl.scan_csv(p)
     if station_id:
         lf = lf.filter(pl.col("station_id") == station_id)
     return lf.collect().to_pandas()

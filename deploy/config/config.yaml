@@ -1,0 +1,107 @@
+# Nimbora configuration
+# All paths are relative to the repository root unless stated otherwise.
+
+project:
+  name: Nimbora
+  tagline: Intelligent Atmospheric Forecasting
+  scope: India
+  timezone: Asia/Kolkata
+  utc_offset_hours: 5.5
+  random_seed: 42
+
+data:
+  raw_dir: data/raw
+  interim_dir: data/interim
+  processed_dir: data/processed
+  bulk_dir: data/raw/bulk          # large all-India bulk files (gitignored)
+  # Evaluation period (IST, naive local timestamps)
+  period_start: "2023-01-01 00:00:00"
+  period_end: "2026-11-30 23:00:00"
+  pollutant_period_end: "2026-12-16 23:00:00"
+  # Station inclusion rule (documented in docs/methodology.md)
+  min_yearly_coverage: 0.50        # >= 50% hourly AQI coverage in each of 2023, 2024, 2025, 2026
+  min_overall_coverage: 0.60       # >= 60% hourly AQI coverage over Jan 2023 - Nov 2026
+  min_readings_per_hour: 2         # need >= 2 of 4 fifteen-minute readings for an hourly mean
+  sources:
+    aqi_parquet: https://raw.githubusercontent.com/Vonter/india-cpcb-aqi/main/data/cpcb-aqi.parquet
+    yearly_parquet:
+      2023: https://github.com/Vonter/india-cpcb-aqi/releases/download/dataset/cpcb-air-quality-2023.parquet
+      2024: https://github.com/Vonter/india-cpcb-aqi/releases/download/dataset/cpcb-air-quality-2024.parquet
+      2025: https://github.com/Vonter/india-cpcb-aqi/releases/download/2025/cpcb-air-quality-2025.parquet
+      2026: https://github.com/Vonter/india-cpcb-aqi/releases/download/dataset/cpcb-air-quality-2026.parquet
+    station_locations: https://raw.githubusercontent.com/xKDR/Air-Quality-Database/main/stations/station_locations.csv
+    station_locations_2026: https://raw.githubusercontent.com/xKDR/Air-Quality-Database/main/stations/station_locations_11feb2026.csv
+
+aqi:
+  standard: CPCB National Air Quality Index (India, 0-500 scale)
+  category_breakpoints: [0, 51, 101, 201, 301, 401, 501]
+  category_names: ["Good", "Satisfactory", "Moderate", "Poor", "Very Poor", "Severe"]
+
+features:
+  horizons: [1, 3, 6, 12, 24]
+  targets: [aqi, pm25]
+  ffill_limit_hours: 6
+  pollutant_ffill_limit_hours: 3
+
+training:
+  # Chronological split (IST)
+  train_start: "2023-01-01 00:00:00"
+  train_end: "2024-12-31 23:00:00"
+  val_start: "2025-01-01 00:00:00"
+  val_end: "2025-12-31 23:00:00"
+  test_start: "2026-01-01 00:00:00"
+  test_end: "2026-11-30 23:00:00"
+  # Deterministic origin subsampling for model fitting (all stations kept)
+  train_origin_stride: 4           # every 4th hour -> 6 origins/day/station
+  val_origin_stride: 2
+  test_origin_stride: 1
+  rf_train_rows: 250000
+  lr_train_rows: 700000
+  ablation_train_stride: 16
+  # Geographic holdout (grouped by city or by station), evaluated on 2026
+  group_holdout_fraction: 0.20
+  missingness_rates: [0.0, 0.25, 0.50, 0.75]
+  missingness_stations: 45
+  xgb:
+    n_estimators: 900
+    learning_rate: 0.04
+    max_depth: 8
+    min_child_weight: 20
+    subsample: 0.8
+    colsample_bytree: 0.8
+    reg_lambda: 1.0
+    early_stopping_rounds: 40
+  rf:
+    n_estimators: 60
+    max_depth: 14
+    min_samples_leaf: 60
+    max_features: 0.35
+  uncertainty:
+    alpha: 0.10                    # 90% prediction intervals
+
+anomaly:
+  contamination: 0.02
+  train_start: "2023-01-01 00:00:00"
+  train_end: "2024-12-31 23:00:00"
+  n_estimators: 150
+  max_samples: 200000
+  episode_min_hours: 6             # sustained episode: >= 6 consecutive hours at AQI >= 201
+  episode_aqi_threshold: 201
+  severity_high_percentile: 99.5
+  severity_moderate_percentile: 98.0
+
+safer_time:
+  max_aqi_uncertainty_width: 160   # do not recommend if 90% interval width exceeds this
+  max_input_staleness_hours: 6
+  min_horizon_coverage: 0.75
+
+freshness:
+  current_hours: 3
+  delayed_hours: 12                # > 3h and <= 12h delayed; > 12h stale
+
+paths:
+  models_dir: models
+  reports_dir: reports
+  figures_dir: reports/figures
+  metrics_dir: reports/metrics
+  data_quality_dir: reports/data_quality

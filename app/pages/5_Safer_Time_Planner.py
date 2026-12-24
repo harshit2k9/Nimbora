@@ -12,6 +12,9 @@ import streamlit as st
 APP_DIR = Path(__file__).resolve().parents[1]
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
+# Standalone deploy bundle keeps the nimbora package at the project root.
+if str(APP_DIR.parent) not in sys.path:
+    sys.path.append(str(APP_DIR.parent))
 
 from components import data as D  # noqa: E402
 from components.charts import add_category_lines  # noqa: E402

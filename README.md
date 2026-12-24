@@ -57,6 +57,15 @@ streamlit run app/streamlit_app.py
 
 Recommended window size is a desktop browser (the map and charts use full width). The app reads `data/processed/app_*.parquet`, `models/` and `reports/metrics/`; it never trains models.
 
+## Free deployment (slim app bundle)
+
+The folder `deploy/` is a self-contained bundle for free hosting: app code, runtime `nimbora` package, saved XGBoost models, compact app tables, last-9-day feature rows (no 1.2 GB `features.parquet` needed) and yearly slim history files. It has 94 files and about 299 MB; the largest file is 43 MB.
+
+- **Hugging Face Spaces:** create a Streamlit Space and upload the contents of `deploy/`.
+- **Streamlit Community Cloud:** deploy `main` with main file `deploy/app/streamlit_app.py`.
+
+Full steps, bundle contents and the rebuild command (`python scripts/build_app_bundle.py`) are in [docs/deployment.md](docs/deployment.md).
+
 ## Reproducing the pipeline
 
 ```bash
@@ -65,6 +74,7 @@ python -m nimbora.app_assets       # build the app's latest-state, anomaly-event
 python -m pytest -q                # unit tests (validation, features, leakage, prediction, anomaly)
 python scripts/build_notebook.py   # regenerate the notebook (then execute with Jupyter)
 python scripts/make_paper_figures.py && python scripts/build_paper.py
+python scripts/build_app_bundle.py # rebuild the slim deploy/ bundle for free hosting
 ```
 
 Individual stages: `acquire`, `validate`, `panel`, `features`, `train`, `anomaly`, `explain`. For `train`, `--stages temporal,geographic,ablation,pm25,robustness` selects subsets and `--force` retrains.
@@ -77,7 +87,8 @@ Requirements: Python 3.12, about 6 GB of free disk space for intermediate data, 
 app/                 Streamlit app (entry point + pages/ + components/)
 config/              config.yaml (all settings) and AQI standard notes
 data/                raw / interim / processed / eval artefacts (gitignored)
-docs/                methodology, data dictionary, architecture, limitations, project report, viva questions
+docs/                methodology, data dictionary, architecture, limitations, deployment, project report, viva questions
+deploy/              slim self-contained app bundle for free hosting (built by scripts/build_app_bundle.py)
 models/              saved XGBoost, RF, LR and Isolation Forest artefacts + metadata
 notebooks/           end-to-end analysis notebook
 paper/               LaTeX source, PDF and Markdown version of the research paper

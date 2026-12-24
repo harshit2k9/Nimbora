@@ -101,7 +101,14 @@ def latest_feature_row(cfg: dict | None, station_id: str, origin: str | None = N
     Data are read from the processed feature matrix produced by the training pipeline.
     """
     cfg = cfg or load_config()
-    path = resolve(cfg["data"]["processed_dir"]) / "features.parquet"
+    processed = resolve(cfg["data"]["processed_dir"])
+    path = processed / "features.parquet"
+    if not path.exists():
+        # Slim deployment bundle: recent feature rows only (no 1.2 GB full matrix needed).
+        path = processed / "app_features_recent.parquet"
+        if not path.exists():
+            raise FileNotFoundError("Neither features.parquet nor app_features_recent.parquet was found. "
+                                    "Run the pipeline or build the app bundle (scripts/build_app_bundle.py).")
     lf = pl.scan_parquet(path).filter(pl.col("station_id") == station_id)
     if origin:
         dt = datetime.fromisoformat(origin)

@@ -1,0 +1,165 @@
+{
+  "generated_utc": "2026-12-23T14:03:40.820589+00:00",
+  "problems": [],
+  "stations": {
+    "n_stations": 350,
+    "states": 25,
+    "cities": 180,
+    "missing_coordinates": 15,
+    "coordinates_outside_india_bounds": 0,
+    "duplicate_coordinate_pairs": 0,
+    "duplicate_station_ids": 0
+  },
+  "aqi_hourly": {
+    "rows": 10579138,
+    "stations": 350,
+    "start": "2023-01-01 00:00:00",
+    "end": "2026-11-30 23:00:00",
+    "duplicate_station_timestamp_rows": 0,
+    "unsorted_stations": 0,
+    "out_of_range": 0,
+    "missingness": {
+      "aqi": 0.0
+    },
+    "by_year": [
+      {
+        "year": 2023,
+        "rows": 2581620,
+        "aqi_non_null_frac": 1.0
+      },
+      {
+        "year": 2024,
+        "rows": 2750722,
+        "aqi_non_null_frac": 1.0
+      },
+      {
+        "year": 2025,
+        "rows": 2708426,
+        "aqi_non_null_frac": 1.0
+      },
+      {
+        "year": 2026,
+        "rows": 2538370,
+        "aqi_non_null_frac": 1.0
+      }
+    ]
+  },
+  "pollutants_hourly": {
+    "rows": 11900960,
+    "stations": 350,
+    "start": "2023-01-01 05:00:00",
+    "end": "2026-12-17 05:00:00",
+    "duplicate_station_timestamp_rows": 2036,
+    "unsorted_stations": 0,
+    "out_of_range_counts": {
+      "pm25": 1,
+      "pm10": 0,
+      "no": 0,
+      "no2": 0,
+      "nox": 0,
+      "nh3": 0,
+      "so2": 0,
+      "co": 0,
+      "o3": 0,
+      "at": 4582,
+      "rh": 1143,
+      "ws": 0,
+      "wd": 0,
+      "rf": 49,
+      "bp": 1955816
+    },
+    "negative_counts": {
+      "pm25": 0,
+      "pm10": 0,
+      "no": 0,
+      "no2": 0,
+      "nox": 0,
+      "nh3": 0,
+      "so2": 0,
+      "co": 0,
+      "o3": 0,
+      "at": 801,
+      "rh": 0,
+      "ws": 0,
+      "wd": 0,
+      "rf": 39,
+      "bp": 0
+    },
+    "missingness": {
+      "pm25": 0.1079,
+      "pm10": 0.1091,
+      "no": 0.1016,
+      "no2": 0.0909,
+      "nox": 0.0866,
+      "nh3": 0.1735,
+      "so2": 0.1246,
+      "co": 0.0965,
+      "o3": 0.1232,
+      "at": 0.2523,
+      "rh": 0.1653,
+      "ws": 0.1706,
+      "wd": 0.1646,
+      "rf": 0.3067,
+      "bp": 0.5431
+    },
+    "by_year": [
+      {
+        "year": 2023,
+        "rows": 3038823,
+        "pm25": 0.8528,
+        "pm10": 0.8516,
+        "no2": 0.8651,
+        "so2": 0.837,
+        "co": 0.8677,
+        "o3": 0.8405,
+        "nh3": 0.7798,
+        "at": 0.7021,
+        "rh": 0.8005,
+        "ws": 0.7962
+      },
+      {
+        "year": 2024,
+        "rows": 3042135,
+        "pm25": 0.8946,
+        "pm10": 0.8937,
+        "no2": 0.9162,
+        "so2": 0.8823,
+        "co": 0.9097,
+        "o3": 0.8802,
+        "nh3": 0.8316,
+        "at": 0.7489,
+        "rh": 0.8438,
+        "ws": 0.8372
+      },
+      {
+        "year": 2025,
+        "rows": 3043704,
+        "pm25": 0.8857,
+        "pm10": 0.8867,
+        "no2": 0.9043,
+        "so2": 0.8724,
+        "co": 0.9001,
+        "o3": 0.8726,
+        "nh3": 0.8274,
+        "at": 0.7441,
+        "rh": 0.8299,
+        "ws": 0.8205
+      },
+      {
+        "year": 2026,
+        "rows": 2776298,
+        "pm25": 0.9395,
+        "pm10": 0.9353,
+        "no2": 0.9547,
+        "so2": 0.9133,
+        "co": 0.9397,
+        "o3": 0.9173,
+        "nh3": 0.8709,
+        "at": 0.8001,
+        "rh": 0.8674,
+        "ws": 0.8669
+      }
+    ],
+    "duplicate_note": "Station-hour duplicates limited to year boundaries (partial hourly aggregates from adjacent annual files); resolved in the cleaned panel by averaging duplicate rows."
+  }
+}

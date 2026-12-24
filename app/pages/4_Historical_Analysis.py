@@ -13,6 +13,9 @@ import streamlit as st
 APP_DIR = Path(__file__).resolve().parents[1]
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
+# Standalone deploy bundle keeps the nimbora package at the project root.
+if str(APP_DIR.parent) not in sys.path:
+    sys.path.append(str(APP_DIR.parent))
 
 from components import data as D  # noqa: E402
 from components.charts import add_category_lines  # noqa: E402
@@ -150,7 +153,10 @@ if not hp.empty:
 # ---- download -------------------------------------------------------------------------
 st.divider()
 st.markdown("**Download filtered historical data**")
-dl = panel[["station_id", "Station Name", "State", "City", "ts", "aqi", "pm25", "pm10", "no2", "so2", "co", "o3", "nh3", "at", "rh", "ws", "wd", "rf"]].copy()
+dl = panel[["station_id", "ts", "aqi", "pm25", "pm10", "no2", "so2", "co", "o3", "nh3", "at", "rh", "ws", "wd", "rf"]].copy()
+dl.insert(1, "Station Name", st_row["Station Name"])
+dl.insert(2, "State", st_row["State"])
+dl.insert(3, "City", st_row["City"])
 dl["ts"] = dl["ts"].dt.strftime("%Y-%m-%d %H:%M")
 st.download_button("⬇️ Download station history CSV", dl.to_csv(index=False).encode("utf-8"),
                    file_name=f"nimbora_history_{sid}.csv", mime="text/csv")
