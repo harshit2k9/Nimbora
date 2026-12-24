@@ -19,9 +19,11 @@ if str(APP_DIR.parent) not in sys.path:
 from components import data as D  # noqa: E402
 from components.charts import add_category_lines  # noqa: E402
 from components.metrics import badge  # noqa: E402
+from components.ui import render_topbar  # noqa: E402
 from nimbora.utils.aqi import aqi_category  # noqa: E402
 
-st.set_page_config(page_title="Safer-Time Planner | Nimbora", layout="wide")
+st.set_page_config(page_title="Safer-Time Planner | Nimbora", layout="wide", initial_sidebar_state="collapsed")
+render_topbar("planner")
 st.title("🕒 Safer-Time Planner")
 st.caption("Rank upcoming time windows by predicted AQI for a chosen station. This is a relative comparison among forecast "
            "windows, not a safety guarantee and not medical advice.")

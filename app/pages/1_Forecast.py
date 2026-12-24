@@ -19,10 +19,12 @@ if str(APP_DIR.parent) not in sys.path:
 from components import data as D  # noqa: E402
 from components.charts import fig_forecast  # noqa: E402
 from components.metrics import badge, category_advice, disclaimer  # noqa: E402
+from components.ui import render_topbar  # noqa: E402
 from nimbora.models.predict import xgb_feature_importance  # noqa: E402
 from nimbora.utils.aqi import aqi_category  # noqa: E402
 
-st.set_page_config(page_title="Forecast | Nimbora", layout="wide")
+st.set_page_config(page_title="Forecast | Nimbora", layout="wide", initial_sidebar_state="collapsed")
+render_topbar("forecast")
 st.title("🔮 Forecast")
 st.caption("Station-level forecasts from saved models. Predicted values are clearly separated from observed measurements.")
 

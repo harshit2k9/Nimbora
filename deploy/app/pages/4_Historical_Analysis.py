@@ -19,8 +19,10 @@ if str(APP_DIR.parent) not in sys.path:
 
 from components import data as D  # noqa: E402
 from components.charts import add_category_lines  # noqa: E402
+from components.ui import render_topbar  # noqa: E402
 
-st.set_page_config(page_title="Historical Analysis | Nimbora", layout="wide")
+st.set_page_config(page_title="Historical Analysis | Nimbora", layout="wide", initial_sidebar_state="collapsed")
+render_topbar("history")
 st.title("📊 Historical Analysis")
 st.caption("Observed time series, patterns and high-pollution episodes. All values are measurements, not predictions.")
 

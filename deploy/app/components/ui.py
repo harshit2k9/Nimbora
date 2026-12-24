@@ -31,8 +31,56 @@ PUBLIC_CSS = """
 .nb-card p {margin: 0; color: #334155; font-size: 0.92rem;}
 .nb-foot {color: #64748b; font-size: 0.82rem; border-top: 1px solid #e2e8f0; padding-top: 14px; margin-top: 24px;}
 a[data-testid="stPageLink-NavLink"] {font-weight: 600;}
+.nb-topbar {display: flex; align-items: center; gap: 10px; padding: 9px 12px 9px 16px; margin: 0 0 16px 0;
+            border-radius: 16px; background: linear-gradient(90deg, #0f172a 0%, #134e4a 100%);
+            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16); position: sticky; top: 0.5rem; z-index: 999;
+            overflow-x: auto; scrollbar-width: thin;}
+.nb-topbar-brand {font-size: 1.15rem; font-weight: 800; color: #ffffff !important; letter-spacing: -0.01em;
+                  white-space: nowrap; margin-right: 4px; text-decoration: none !important;}
+.nb-topbar-brand span {color: #5eead4;}
+.nb-topbar-links {display: flex; align-items: center; gap: 4px; margin-left: auto;}
+.nb-topbar-link {display: inline-block; padding: 7px 11px; border-radius: 999px; font-size: 0.84rem;
+                 font-weight: 600; color: #dbeafe !important; white-space: nowrap; text-decoration: none !important;
+                 transition: background 0.15s ease, color 0.15s ease;}
+.nb-topbar-link:hover {background: rgba(255, 255, 255, 0.13); color: #ffffff !important;}
+.nb-topbar-link.active {background: #0f766e; color: #ffffff !important;
+                        box-shadow: inset 0 0 0 1px rgba(94, 234, 212, 0.35);}
+@media (max-width: 900px) {
+  .nb-topbar {flex-wrap: wrap; row-gap: 6px; border-radius: 12px; padding: 8px 10px; overflow-x: visible;}
+  .nb-topbar-links {width: 100%; margin-left: 0; flex-wrap: wrap; gap: 4px;}
+  .nb-topbar-link {font-size: 0.8rem; padding: 6px 9px;}
+}
 </style>
 """
+
+# All user-facing pages. The top bar gives every visitor direct access to every feature.
+NAV_ITEMS = [
+    ("home", "Home", "/", "Live air quality home"),
+    ("plan", "Plan my day", "/Plan_My_Day", "Find cleaner hours for outdoor activity"),
+    ("forecast", "Forecast", "/Forecast", "Station-level AQI and PM2.5 forecasts"),
+    ("stations", "Stations", "/Station_Explorer", "Search and compare monitoring stations"),
+    ("spikes", "Spikes", "/Spike_Intelligence", "Unusual pollution readings and episodes"),
+    ("history", "History", "/Historical_Analysis", "Observed air-quality history"),
+    ("planner", "Planner", "/Safer_Time_Planner", "Rank upcoming time windows by predicted AQI"),
+    ("performance", "Performance", "/Model_Performance", "Model accuracy and error range"),
+    ("about", "About", "/About_and_Data_Sources", "About Nimbora, data and methods"),
+]
+
+
+def render_topbar(active: str = "") -> None:
+    """Render the public top bar with links to every Nimbora feature."""
+    links = "".join(
+        f"<a class='nb-topbar-link{' active' if key == active else ''}' href='{href}' "
+        f"title='{title}' target='_self'>{label}</a>"
+        for key, label, href, title in NAV_ITEMS
+    )
+    html = (
+        PUBLIC_CSS
+        + "<nav class='nb-topbar' aria-label='Main navigation'>"
+        + "<a class='nb-topbar-brand' href='/' target='_self'>🌤️ Nimb<span>ora</span></a>"
+        + f"<div class='nb-topbar-links'>{links}</div></nav>"
+    )
+    st.markdown(html, unsafe_allow_html=True)
 
 
 def location_picker(stations_df: pd.DataFrame) -> pd.Series:

@@ -19,8 +19,10 @@ if str(APP_DIR.parent) not in sys.path:
 
 from components import data as D  # noqa: E402
 from components.charts import aqi_color, fig_station_map  # noqa: E402
+from components.ui import render_topbar  # noqa: E402
 
-st.set_page_config(page_title="Spike Intelligence | Nimbora", layout="wide")
+st.set_page_config(page_title="Spike Intelligence | Nimbora", layout="wide", initial_sidebar_state="collapsed")
+render_topbar("spikes")
 st.title("📈 Spike Intelligence")
 st.caption("Unusual pollution readings detected by Gaussian anomaly detection on causal pollution features. "
            "An anomaly is a statistical signal, not proof of an incident or of a specific emission source.")

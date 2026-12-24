@@ -12,7 +12,7 @@
 | Features | `src/nimbora/features/` | Builds 62 leakage-safe causal features per station-hour |
 | Models | `src/nimbora/models/` | Linear Regression, Random Forest and XGBoost (one model per horizon), simple baselines, a 90% error range, and Gaussian anomaly detection - all from the Coursera ML Specialization |
 | Feature importance | `src/nimbora/models/importance.py` | Built-in XGBoost gain importance for the +6 h and +24 h models |
-| App | `app/` | Public Streamlit app with live air quality, a 24-hour outlook and a planner; technical tools are inside a small "For developers & researchers" section |
+| App | `app/` | Public Streamlit app with a top bar linking every feature: live air quality, 24-hour outlook, planner, forecasts, stations, spikes, history, performance and about |
 | Notebook | `notebooks/Nimbora_Complete_Analysis.ipynb` | End-to-end walkthrough: data → models → evaluation → figures |
 | Research paper | `paper/` | IEEE-style LaTeX source, PDF and Markdown version |
 | Reports | `reports/` | Metrics tables (CSV/JSON), data-quality report, model card, figures |
@@ -108,9 +108,9 @@ The public home page has no sidebar clutter. A visitor picks a city and monitori
 3. **Across major cities** — live AQI map and the most polluted and cleanest cities right now.
 4. **Plan my day** — pick an activity duration and see the cleanest hours in the next 24 hours.
 
-A small **"For developers & researchers"** section at the bottom links to the technical pages:
-Model Performance, Forecast lab, Station Explorer, Historical Analysis, Spike Intelligence,
-Time Planner (research model) and About, Data & Methods. These pages use the saved CPCB snapshot.
+A **top bar** on every page gives all users direct access to every feature: Home, Plan my day,
+Forecast, Stations, Spikes, History, Planner, Performance and About. The research pages use the
+saved CPCB dataset snapshot.
 
 Every displayed number carries a unit, a timestamp, the station, and a label that distinguishes live modelled values, observed values and predictions.
 

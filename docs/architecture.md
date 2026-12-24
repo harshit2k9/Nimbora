@@ -43,7 +43,7 @@ CPCB repositories (via Vonter/india-cpcb-aqi)      xKDR station locations
 | Anomaly | `nimbora.models.anomaly` | Per-station normalization + Gaussian (normal-distribution) anomaly detection; severity bands; sustained episodes; heuristic evaluation | Scores, episodes, metadata |
 | Live data | `app/components/live.py` | Free Open-Meteo air-quality API (CAMS model) at station coordinates, converted to CPCB AQI | Public home + Plan My Day |
 | Importance | `nimbora.models.importance` | Built-in XGBoost gain importance for the saved +6 h and +24 h models; used by the app and paper | Feature-importance CSV |
-| Application | `app/` | Public home (live AQI, 24 h outlook, live city map), Plan My Day, and technical tools inside "For developers & researchers" | Streamlit app |
+| Application | `app/` | Public home (live AQI, 24 h outlook, live city map), Plan My Day, and all feature pages linked from the top bar on every page | Streamlit app |
 
 ## Runtime behaviour
 

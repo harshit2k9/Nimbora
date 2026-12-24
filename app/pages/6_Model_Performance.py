@@ -18,8 +18,10 @@ if str(APP_DIR.parent) not in sys.path:
     sys.path.append(str(APP_DIR.parent))
 
 from components import data as D  # noqa: E402
+from components.ui import render_topbar  # noqa: E402
 
-st.set_page_config(page_title="Model Performance | Nimbora", layout="wide")
+st.set_page_config(page_title="Model Performance | Nimbora", layout="wide", initial_sidebar_state="collapsed")
+render_topbar("performance")
 st.title("🎯 Model Performance")
 st.caption("All metrics are computed on held-out chronological test data (2026) unless stated otherwise. "
            "Predictions come from saved model artefacts produced by the training pipeline.")

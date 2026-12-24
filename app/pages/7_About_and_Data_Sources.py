@@ -15,9 +15,11 @@ if str(APP_DIR.parent) not in sys.path:
     sys.path.append(str(APP_DIR.parent))
 
 from components import data as D  # noqa: E402
+from components.ui import render_topbar  # noqa: E402
 from nimbora.utils.aqi import CATEGORY_NAMES, CATEGORY_BREAKPOINTS  # noqa: E402
 
-st.set_page_config(page_title="About & Data Sources | Nimbora", layout="wide")
+st.set_page_config(page_title="About & Data Sources | Nimbora", layout="wide", initial_sidebar_state="collapsed")
+render_topbar("about")
 st.title("ℹ️ About Nimbora and Data Sources")
 st.caption("Project objective, data provenance, AQI methodology, model descriptions, limitations and disclaimers.")
 

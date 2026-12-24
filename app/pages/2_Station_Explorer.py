@@ -18,10 +18,12 @@ if str(APP_DIR.parent) not in sys.path:
 from components import data as D  # noqa: E402
 from components.charts import fig_line, fig_station_map  # noqa: E402
 from components.metrics import badge  # noqa: E402
+from components.ui import render_topbar  # noqa: E402
 from nimbora.geospatial.stations import nearest_stations  # noqa: E402
 from nimbora.utils.aqi import aqi_category  # noqa: E402
 
-st.set_page_config(page_title="Station Explorer | Nimbora", layout="wide")
+st.set_page_config(page_title="Station Explorer | Nimbora", layout="wide", initial_sidebar_state="collapsed")
+render_topbar("stations")
 st.title("🗺️ Station Explorer")
 st.caption("Search, inspect and compare monitoring stations. Station-level data does not describe street-level exposure.")
 

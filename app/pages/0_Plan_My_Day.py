@@ -20,21 +20,14 @@ from components import data as D  # noqa: E402
 from components import live as L  # noqa: E402
 from components.charts import add_category_lines  # noqa: E402
 from components.metrics import category_advice  # noqa: E402
-from components.ui import PUBLIC_CSS, category_pill_style, location_picker  # noqa: E402
+from components.ui import category_pill_style, location_picker, render_topbar  # noqa: E402
 from nimbora.utils.aqi import aqi_category  # noqa: E402
 
 st.set_page_config(page_title="Plan My Day | Nimbora", page_icon="🗓️", layout="wide",
                    initial_sidebar_state="collapsed")
-st.markdown(PUBLIC_CSS, unsafe_allow_html=True)
-
-top1, top2 = st.columns([4.2, 1.3])
-with top1:
-    st.markdown("<p class='nb-brand'>🗓️ Plan <span>my day</span></p>"
-                "<p class='nb-tag'>Pick a cleaner time for outdoor activity in the next 24 hours</p>",
-                unsafe_allow_html=True)
-with top2:
-    st.write("")
-    st.page_link("streamlit_app.py", label="Home", icon="🏠")
+render_topbar("plan")
+st.markdown("<p class='nb-tag' style='margin: 0 0 4px 0'>🗓️ Plan my day — pick a cleaner time for outdoor activity in the next 24 hours</p>",
+            unsafe_allow_html=True)
 
 stations_df = D.stations()
 station_row = location_picker(stations_df)

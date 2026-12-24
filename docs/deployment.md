@@ -8,9 +8,9 @@ The app has two layers:
   (CAMS modelled pollutant concentrations at the chosen monitoring area, converted to CPCB AQI).
   No key or account is needed. If the internet is unavailable, the home page falls back to the
   saved CPCB snapshot.
-- **Research / developer pages:** use the saved CPCB dataset snapshot (latest AQI 30 November
-  2026, 23:00 IST) and saved models. They open from a small "For developers & researchers"
-  section at the bottom of the home page.
+- **Research pages:** use the saved CPCB dataset snapshot (latest AQI 30 November 2026, 23:00
+  IST) and saved models. They open from the top bar on every page, together with all public
+  features.
 
 The public home page uses custom Streamlit styling and `.streamlit/config.toml` hides the default
 sidebar (`showSidebarNavigation = false`), so visitors see a clean page with only a city/area picker.
@@ -23,7 +23,7 @@ The app cannot train models when it starts. So a **slim app bundle** is built an
 
 | Bundle part | What it is | Size |
 |---|---|---|
-| `deploy/app/` | app entry point, public pages, developer pages and components (incl. `live.py`) | tiny |
+| `deploy/app/` | app entry point, all user pages, top bar and components (incl. `live.py`) | tiny |
 | `deploy/.streamlit/` | theme and hidden-sidebar config | tiny |
 | `deploy/nimbora/` | Python package needed at runtime | tiny |
 | `deploy/data/interim/hourly_panel_2023..2026.parquet` | rounded hourly observations for history charts (14 columns) | 36-43 MB each |
@@ -132,7 +132,7 @@ these flags.
   Streamlit Cloud, Python 3.12, clean virtual environment without the editable package).
 - Browser checks: home page loaded live Open-Meteo data (Delhi, updated 24 Dec 2026 11:30 IST,
   AQI 416, pollutant cards, 24-hour chart, live 30-city map), no sidebar and no Streamlit
-  exceptions. The "For developers & researchers" expander shows the seven technical links.
+  exceptions. The top bar on every page shows links to all nine pages and highlights the current page.
 - All technical pages loaded with no Streamlit exceptions and no sidebar: Plan My Day, Forecast,
   Station Explorer, Spike Intelligence, Historical Analysis, Safer-Time Planner,
   Model Performance and About & Data Sources.

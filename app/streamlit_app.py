@@ -20,21 +20,15 @@ from components import data as D  # noqa: E402
 from components import live as L  # noqa: E402
 from components.charts import fig_live_aqi, fig_station_map  # noqa: E402
 from components.metrics import category_advice  # noqa: E402
-from components.ui import PUBLIC_CSS, category_pill_style, location_picker  # noqa: E402
+from components.ui import category_pill_style, location_picker, render_topbar  # noqa: E402
 from nimbora.utils.aqi import CATEGORY_BREAKPOINTS, CATEGORY_COLORS, CATEGORY_NAMES  # noqa: E402
 
 st.set_page_config(page_title="Nimbora | Live India Air Quality", page_icon="🌤️", layout="wide",
                    initial_sidebar_state="collapsed")
-st.markdown(PUBLIC_CSS, unsafe_allow_html=True)
-
-# ---- header -------------------------------------------------------------------------
-h1, h2 = st.columns([4.2, 1.3])
-with h1:
-    st.markdown("<p class='nb-brand'>🌤️ Nimb<span>ora</span></p>"
-                "<p class='nb-tag'>Live air quality and 24-hour outlook for India</p>", unsafe_allow_html=True)
-with h2:
-    st.write("")
-    st.page_link("pages/0_Plan_My_Day.py", label="Plan my day", icon="🗓️")
+# ---- header and top navigation ---------------------------------------------------------
+render_topbar("home")
+st.markdown("<p class='nb-tag' style='margin: 0 0 4px 0'>Live air quality and 24-hour outlook for India</p>",
+            unsafe_allow_html=True)
 
 stations_df = D.stations()
 station_row = location_picker(stations_df)
@@ -181,7 +175,7 @@ if not cities.empty and cities["aqi"].notna().any():
     st.caption(f"Live modelled AQI for {len(cities)} major cities"
                + (f" · updated {upd} IST" if upd else "") + ". " + L.SOURCE_NOTE)
 else:
-    st.info("The live city map is not reachable right now. Open the developer tools below for the saved CPCB station map.")
+    st.info("The live city map is not reachable right now. Open the Stations page from the top bar for the saved CPCB station map.")
 
 # ---- plan my day callout -------------------------------------------------------------
 st.divider()
@@ -202,34 +196,6 @@ with st.expander("What do the AQI colours mean?"):
     })
     st.dataframe(guide, hide_index=True, width="stretch")
     st.caption("Categories follow the CPCB National Air Quality Index (India, 0–500 scale).")
-
-# ---- developer tools (small, opt-in) ---------------------------------------------------
-with st.expander("For developers & researchers"):
-    st.markdown(
-        "Nimbora also contains a research pipeline built with algorithms from the "
-        "**Coursera Machine Learning Specialization**: Linear Regression, Random Forest and XGBoost "
-        "for AQI / PM2.5 forecasting (one model per horizon: 1, 3, 6, 12, 24 h), and Gaussian "
-        "(normal-distribution) anomaly detection for unusual pollution readings. "
-        "The models are trained on 350 CPCB stations (2023–2024), validated on 2025 and tested on 2026. "
-        "The technical pages below use the saved CPCB dataset snapshot (latest reading 30 Nov 2026)."
-    )
-    d1, d2, d3 = st.columns(3)
-    with d1:
-        st.page_link("pages/6_Model_Performance.py", label="Model performance & metrics", icon="🎯")
-        st.page_link("pages/1_Forecast.py", label="Forecast lab (XGBoost)", icon="🔮")
-        st.page_link("pages/3_Spike_Intelligence.py", label="Spike intelligence", icon="📈")
-    with d2:
-        st.page_link("pages/2_Station_Explorer.py", label="Station explorer", icon="🗺️")
-        st.page_link("pages/4_Historical_Analysis.py", label="Historical analysis", icon="📊")
-        st.page_link("pages/5_Safer_Time_Planner.py", label="Time planner (research model)", icon="🕒")
-    with d3:
-        st.page_link("pages/7_About_and_Data_Sources.py", label="About, data & methods", icon="ℹ️")
-    m = D.metrics_csv("temporal_metrics")
-    h6 = m[(m["split"] == "test") & (m["horizon"] == 6) & (m["model"] == "xgboost")]
-    p6 = m[(m["split"] == "test") & (m["horizon"] == 6) & (m["model"] == "persistence")]
-    if len(h6) and len(p6):
-        st.caption(f"Headline test result (+6 h, 2026): XGBoost MAE {h6['mae'].iloc[0]:.2f} AQI points vs "
-                   f"persistence {p6['mae'].iloc[0]:.2f}. Research pages are optional and not needed for everyday use.")
 
 st.markdown(
     "<div class='nb-foot'>Nimbora is a research and demonstration project by Harshit Kumar. "
