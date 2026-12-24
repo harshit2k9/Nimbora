@@ -19,7 +19,7 @@ if str(APP_DIR.parent) not in sys.path:
 
 from components import data as D  # noqa: E402
 from components.charts import aqi_color, fig_station_map  # noqa: E402
-from components.ui import get_selected_station, render_topbar, set_selected_station  # noqa: E402
+from components.ui import get_selected_station, location_button, render_topbar, set_selected_station, show_geo_caption  # noqa: E402
 
 st.set_page_config(page_title="Spike Intelligence | Nimbora", layout="wide", initial_sidebar_state="collapsed")
 topbar_slot = st.empty()
@@ -29,8 +29,14 @@ st.caption("Unusual pollution readings detected by Gaussian anomaly detection on
 
 stations_df = D.stations()
 selected_row = get_selected_station(stations_df)
+before_geo = selected_row
+selected_row = location_button(stations_df, "spikes", selected_row)
+geo_changed = str(selected_row["Station ID"]) != str(before_geo["Station ID"])
+geo_caption_slot = st.empty()
 ev = D.anomaly_events()
 if ev.empty:
+    with geo_caption_slot:
+        show_geo_caption(selected_row)
     render_topbar("spikes", container=topbar_slot)
     st.warning("Anomaly outputs are not available. Run `python -m nimbora.cli anomaly` first.")
     st.stop()
@@ -40,6 +46,8 @@ snapshot = D.dataset_snapshot_time()
 min_d, max_d = ev["ts"].min().date(), ev["ts"].max().date()
 sel_state, sel_city, sel_name = str(selected_row["State"]), str(selected_row["City"]), str(selected_row["Station Name"])
 state_opts = ["All"] + sorted(ev["State"].dropna().unique().tolist())
+if geo_changed:
+    st.session_state["spike_state"] = sel_state if sel_state in state_opts else "All"
 if st.session_state.get("spike_state") not in state_opts:
     st.session_state["spike_state"] = sel_state if sel_state in state_opts else "All"
 with st.expander("Filters", expanded=True):
@@ -47,11 +55,15 @@ with st.expander("Filters", expanded=True):
     state = f1.selectbox("State", state_opts, key="spike_state")
     ev_s = ev if state == "All" else ev[ev["State"] == state]
     city_opts = ["All"] + sorted(ev_s["City"].dropna().unique().tolist())
+    if geo_changed:
+        st.session_state["spike_city"] = sel_city if sel_city in city_opts else "All"
     if st.session_state.get("spike_city") not in city_opts:
         st.session_state["spike_city"] = sel_city if sel_city in city_opts else "All"
     city = f2.selectbox("City", city_opts, key="spike_city")
     ev_c = ev_s if city == "All" else ev_s[ev_s["City"] == city]
     station_opts = ["All"] + sorted(ev_c["station_name"].dropna().unique().tolist())
+    if geo_changed:
+        st.session_state["spike_station"] = sel_name if sel_name in station_opts else "All"
     if st.session_state.get("spike_station") not in station_opts:
         st.session_state["spike_station"] = sel_name if sel_name in station_opts else "All"
     station = f3.selectbox("Station", station_opts, key="spike_station")
@@ -61,6 +73,8 @@ with st.expander("Filters", expanded=True):
 
 if station != "All" and station != sel_name:
     selected_row = set_selected_station(stations_df, station_name=station)
+with geo_caption_slot:
+    show_geo_caption(selected_row)
 render_topbar("spikes", container=topbar_slot)
 flt = ev_c
 if station != "All":

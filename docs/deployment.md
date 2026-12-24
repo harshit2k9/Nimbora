@@ -135,8 +135,9 @@ these flags.
   exceptions. The top bar on every page shows links to all nine pages, highlights the current page,
   stays visible when the page scrolls and is not covered by the Streamlit header (the header is hidden).
 - The selected city and monitoring area persist across top-bar navigation through the `station` URL
-  query parameter. **Use my location** asks the browser for location permission, finds the nearest
-  monitoring centre in memory and selects it; the coordinates are not saved.
+  query parameter. **Use my location** is shown on Home, Plan My Day, Forecast, Station Explorer,
+  Spike Intelligence, Historical Analysis and Safer-Time Planner. It asks the browser for location
+  permission, finds the nearest monitoring centre in memory and selects it; the coordinates are not saved.
 - All technical pages loaded with no Streamlit exceptions and no sidebar: Plan My Day, Forecast,
   Station Explorer, Spike Intelligence, Historical Analysis, Safer-Time Planner,
   Model Performance and About & Data Sources.

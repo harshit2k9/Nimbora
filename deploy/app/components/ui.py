@@ -193,7 +193,15 @@ def _use_location_control(stations_df: pd.DataFrame, key: str) -> pd.Series | No
     return row
 
 
-def _show_geo_caption(selected_row: pd.Series) -> None:
+def location_button(stations_df: pd.DataFrame, key: str, selected_row: pd.Series | None = None) -> pd.Series:
+    """Render the location button for a page with a station selector and return the selected station."""
+    if selected_row is None:
+        selected_row = get_selected_station(stations_df)
+    nearest = _use_location_control(stations_df, key)
+    return nearest if nearest is not None else selected_row
+
+
+def show_geo_caption(selected_row: pd.Series) -> None:
     info = st.session_state.get("last_geo_info")
     if info and info.get("station_id") == str(selected_row["Station ID"]):
         st.caption(
@@ -254,7 +262,7 @@ def location_picker(stations_df: pd.DataFrame, geo_key: str = "home") -> pd.Seri
         selected = stations_df[stations_df["Station Name"] == name].iloc[0]
         st.session_state["global_station_id"] = str(selected["Station ID"])
         st.session_state["global_station"] = name
-    _show_geo_caption(selected)
+    show_geo_caption(selected)
     return selected
 
 

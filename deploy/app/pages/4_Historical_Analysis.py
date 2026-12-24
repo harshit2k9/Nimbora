@@ -19,7 +19,7 @@ if str(APP_DIR.parent) not in sys.path:
 
 from components import data as D  # noqa: E402
 from components.charts import add_category_lines  # noqa: E402
-from components.ui import get_selected_station, render_topbar, set_selected_station  # noqa: E402
+from components.ui import get_selected_station, location_button, render_topbar, set_selected_station, show_geo_caption  # noqa: E402
 
 st.set_page_config(page_title="Historical Analysis | Nimbora", layout="wide", initial_sidebar_state="collapsed")
 topbar_slot = st.empty()
@@ -28,15 +28,22 @@ st.caption("Observed time series, patterns and high-pollution episodes. All valu
 
 stations_df = D.stations()
 selected_row = get_selected_station(stations_df)
+before_geo = selected_row
+selected_row = location_button(stations_df, "history", selected_row)
+geo_changed = str(selected_row["Station ID"]) != str(before_geo["Station ID"])
 snapshot = D.dataset_snapshot_time()
 min_date, max_date = pd.Timestamp("2023-01-01").date(), snapshot.date()
 
 c1, c2, c3, c4, c5 = st.columns([2.2, 1, 1, 1, 1])
 options = sorted(stations_df["Station Name"].tolist())
 sel_name = str(selected_row["Station Name"])
-station_name = c1.selectbox("Station", options, index=options.index(sel_name) if sel_name in options else 0)
+station_key = "history_station"
+if geo_changed or st.session_state.get(station_key) not in options:
+    st.session_state[station_key] = sel_name if sel_name in options else options[0]
+station_name = c1.selectbox("Station", options, key=station_key)
 if station_name != sel_name:
     selected_row = set_selected_station(stations_df, station_name=station_name)
+show_geo_caption(selected_row)
 render_topbar("history", container=topbar_slot)
 start_date = c2.date_input("Start", value=max(min_date, (snapshot - pd.Timedelta(days=365)).date()), min_value=min_date, max_value=max_date)
 end_date = c3.date_input("End", value=max_date, min_value=min_date, max_value=max_date)

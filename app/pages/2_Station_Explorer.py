@@ -18,7 +18,7 @@ if str(APP_DIR.parent) not in sys.path:
 from components import data as D  # noqa: E402
 from components.charts import fig_line, fig_station_map  # noqa: E402
 from components.metrics import badge  # noqa: E402
-from components.ui import get_selected_station, render_topbar, set_selected_station  # noqa: E402
+from components.ui import get_selected_station, location_button, render_topbar, set_selected_station, show_geo_caption  # noqa: E402
 from nimbora.geospatial.stations import nearest_stations  # noqa: E402
 from nimbora.utils.aqi import aqi_category  # noqa: E402
 
@@ -29,6 +29,10 @@ st.caption("Search, inspect and compare monitoring stations. Station-level data 
 
 stations_df = D.stations()
 selected_row = get_selected_station(stations_df)
+before_geo = selected_row
+selected_row = location_button(stations_df, "stations", selected_row)
+geo_changed = str(selected_row["Station ID"]) != str(before_geo["Station ID"])
+geo_caption_slot = st.empty()
 state_df = D.latest_state()
 snapshot = D.dataset_snapshot_time()
 
@@ -50,9 +54,14 @@ with right:
 st.divider()
 options = sorted(stations_df["Station Name"].tolist())
 sel_name = str(selected_row["Station Name"])
-station_name = st.selectbox("Select a station", options, index=options.index(sel_name) if sel_name in options else 0)
+station_key = "explorer_station"
+if geo_changed or st.session_state.get(station_key) not in options:
+    st.session_state[station_key] = sel_name if sel_name in options else options[0]
+station_name = st.selectbox("Select a station", options, key=station_key)
 if station_name != sel_name:
     selected_row = set_selected_station(stations_df, station_name=station_name)
+with geo_caption_slot:
+    show_geo_caption(selected_row)
 render_topbar("stations", container=topbar_slot)
 st_row = stations_df[stations_df["Station Name"] == station_name].iloc[0]
 sid = st_row["Station ID"]

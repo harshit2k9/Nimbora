@@ -19,7 +19,7 @@ if str(APP_DIR.parent) not in sys.path:
 from components import data as D  # noqa: E402
 from components.charts import fig_forecast  # noqa: E402
 from components.metrics import badge, category_advice, disclaimer  # noqa: E402
-from components.ui import get_selected_station, render_topbar, set_selected_station  # noqa: E402
+from components.ui import get_selected_station, location_button, render_topbar, set_selected_station, show_geo_caption  # noqa: E402
 from nimbora.models.predict import xgb_feature_importance  # noqa: E402
 from nimbora.utils.aqi import aqi_category  # noqa: E402
 
@@ -30,16 +30,29 @@ st.caption("Station-level forecasts from saved models. Predicted values are clea
 
 stations_df = D.stations()
 selected_row = get_selected_station(stations_df)
+before_geo = selected_row
+selected_row = location_button(stations_df, "forecast", selected_row)
+geo_changed = str(selected_row["Station ID"]) != str(before_geo["Station ID"])
 ALL = "All stations"
+state_opts = [ALL] + sorted(stations_df["State"].unique())
+if "forecast_state_filter" not in st.session_state or st.session_state["forecast_state_filter"] not in state_opts:
+    st.session_state["forecast_state_filter"] = ALL
+if geo_changed:
+    geo_state = str(selected_row["State"])
+    st.session_state["forecast_state_filter"] = geo_state if geo_state in state_opts else ALL
 
 c1, c2, c3, c4 = st.columns([2, 1, 1, 1.4])
-state_filter = c1.selectbox("Filter by state", [ALL] + sorted(stations_df["State"].unique()))
+state_filter = c1.selectbox("Filter by state", state_opts, key="forecast_state_filter")
 cand = stations_df if state_filter == ALL else stations_df[stations_df["State"] == state_filter]
 options = sorted(cand["Station Name"].tolist())
 sel_name = str(selected_row["Station Name"])
-station_name = c2.selectbox("Station", options, index=options.index(sel_name) if sel_name in options else 0)
+station_key = "forecast_station"
+if geo_changed or st.session_state.get(station_key) not in options:
+    st.session_state[station_key] = sel_name if sel_name in options else options[0]
+station_name = c2.selectbox("Station", options, key=station_key)
 if station_name != sel_name:
     selected_row = set_selected_station(stations_df, station_name=station_name)
+show_geo_caption(selected_row)
 render_topbar("forecast", container=topbar_slot)
 target = c3.selectbox("Target variable", ["AQI", "PM2.5 (ug/m3)"])
 target_key = "aqi" if target == "AQI" else "pm25"

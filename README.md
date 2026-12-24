@@ -111,8 +111,8 @@ The public home page has no sidebar clutter. A visitor picks a city and monitori
 A **top bar** on every page gives all users direct access to every feature: Home, Plan my day,
 Forecast, Stations, Spikes, History, Planner, Performance and About. The selected city and
 monitoring area stay active when you move between pages from the top bar, and **Use my location**
-asks the browser for location access and selects the nearest monitoring centre. The research pages
-use the saved CPCB dataset snapshot.
+on every page with a station selector asks the browser for location access and selects the nearest
+monitoring centre. The research pages use the saved CPCB dataset snapshot.
 
 Every displayed number carries a unit, a timestamp, the station, and a label that distinguishes live modelled values, observed values and predictions.
 
