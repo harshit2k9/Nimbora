@@ -83,7 +83,10 @@ export function computeAqi(concentrations) {
     if (s !== null && s !== undefined) scores[p] = s;
   }
   const keys = Object.keys(scores);
-  if (!keys.length) return { aqi: null, prominent: null };
+  // CPCB overall AQI is valid only with at least three pollutant sub-indices,
+  // including at least one particulate-matter pollutant (PM2.5 or PM10).
+  const hasParticulate = Object.hasOwn(scores, "pm25") || Object.hasOwn(scores, "pm10");
+  if (keys.length < 3 || !hasParticulate) return { aqi: null, prominent: null };
   let prominent = keys[0];
   for (const k of keys) if (scores[k] > scores[prominent]) prominent = k;
   return { aqi: scores[prominent], prominent };
@@ -119,8 +122,10 @@ export function buildCpcbSeries(hourly) {
     });
   }
   const averaged = {};
-  for (const key of ["pm25", "pm10", "no2", "so2", "nh3"]) averaged[key] = rollingMean(raw[key], 24, 6);
-  for (const key of ["co", "o3"]) averaged[key] = rollingMean(raw[key], 8, 3);
+  // CPCB 24-hour pollutants require at least 16 valid hourly values.
+  // CO and O3 use 8-hour averages; require at least 6 valid values.
+  for (const key of ["pm25", "pm10", "no2", "so2", "nh3"]) averaged[key] = rollingMean(raw[key], 24, 16);
+  for (const key of ["co", "o3"]) averaged[key] = rollingMean(raw[key], 8, 6);
   const rows = [];
   for (let i = 0; i < n; i++) {
     const conc = {};
@@ -196,7 +201,16 @@ async function fetchJson(url, { retries = 1, timeoutMs = 12000 } = {}) {
       try {
         const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "AtmoSyn/3.0 (Open-Meteo client)" } });
         if (!response.ok) {
-          if (response.status >= 500 && attempt < retries) { lastError = new Error(`Upstream error ${response.status}`); await wait(300 * (attempt + 1)); continue; }
+          const retryable = response.status === 429 || response.status >= 500;
+          if (retryable && attempt < retries) {
+            lastError = new Error(`Upstream error ${response.status}`);
+            const retryAfter = Number(response.headers.get("retry-after"));
+            const delay = Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(5000, retryAfter * 1000)
+              : 500 * (attempt + 1);
+            await wait(delay);
+            continue;
+          }
           const err = new Error(`Upstream error ${response.status}`);
           err.status = response.status;
           throw err;
@@ -205,8 +219,8 @@ async function fetchJson(url, { retries = 1, timeoutMs = 12000 } = {}) {
       } finally { clearTimeout(timer); }
     } catch (error) {
       lastError = error;
-      if (attempt >= retries || (error.status && error.status < 500)) break;
-      await wait(300 * (attempt + 1));
+      if (attempt >= retries || (error.status && error.status < 500 && error.status !== 429)) break;
+      await wait(500 * (attempt + 1));
     }
   }
   throw lastError;
@@ -448,7 +462,9 @@ async function computeLiveForecast(env, station, target) {
   const horizons_data = {};
   for (const hm of model.horizons) {
     const p = Number(preds[String(hm.h)]);
-    const q = Number(hm.error_q90);
+    // CPCB-domain validation errors are not a calibrated interval for CAMS inputs.
+    // Only report bounds when a separate live-domain calibration is exported.
+    const q = Number(hm.live_error_q90);
     let lo = Number.isFinite(q) ? p - q : null;
     let hi = Number.isFinite(q) ? p + q : null;
     if (target === "pm25") {
@@ -471,13 +487,38 @@ async function computeLiveForecast(env, station, target) {
     method: "Saved Nimbora XGBoost temporal models evaluated at request time (live inference in the Cloudflare Worker)",
     data_kind: "live_model_forecast",
     inputs_source: "Open-Meteo CAMS hourly pollutants converted to CPCB AQI + Open-Meteo hourly weather, past 5 days up to the current IST hour",
-    model_source: "Nimbora temporal XGBoost models (exp_temporal), best_iteration trees, 90% range from 2025 validation errors",
+    interval_status: "not_calibrated_for_live_inputs",
+    interval_note: "No prediction interval is shown: CPCB-observation validation errors are not calibrated for CAMS model inputs.",
+    model_source: "Nimbora temporal XGBoost models trained on CPCB station observations and evaluated on live CAMS/Open-Meteo inputs; transfer performance is not yet independently validated.",
   };
 }
 
 // ---------------------------------------------------------------------------
 // Worker entry
 // ---------------------------------------------------------------------------
+async function persistLiveStations(db, stations, fetchedAt) {
+  if (!db) return { persisted: false, reason: "D1 binding is not configured" };
+  const rows = stations.filter(s => s.latest && s.latest.ts).map(s => ({
+    station_id: s.id, observed_at: s.latest.ts, fetched_at: fetchedAt,
+    aqi: s.latest.aqi, pm25: s.latest.pm25, pm10: s.latest.pm10,
+    prominent: s.latest.prominent, source: s.latest.source,
+  }));
+  const statements = [];
+  for (let i = 0; i < rows.length; i += 12) {
+    const chunk = rows.slice(i, i + 12);
+    const values = chunk.map(() => "(?, ?, ?, ?, ?, ?, ?, ?)").join(", ");
+    const bindings = chunk.flatMap(r => [r.station_id, r.observed_at, r.fetched_at, r.aqi, r.pm25, r.pm10, r.prominent, r.source]);
+    statements.push(db.prepare(`INSERT INTO station_live_observations
+      (station_id, observed_at, fetched_at, aqi, pm25, pm10, prominent, source)
+      VALUES ${values}
+      ON CONFLICT(station_id, observed_at) DO UPDATE SET
+      fetched_at=excluded.fetched_at, aqi=excluded.aqi, pm25=excluded.pm25,
+      pm10=excluded.pm10, prominent=excluded.prominent, source=excluded.source`).bind(...bindings));
+  }
+  if (statements.length) await db.batch(statements);
+  return { persisted: true, rows: rows.length };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -596,22 +637,28 @@ export default {
           airUrl.search = new URLSearchParams({
             latitude: MAJOR_CITIES.map(c => c[1]).join(","),
             longitude: MAJOR_CITIES.map(c => c[2]).join(","),
-            current: POLLUTANTS.map(p => p.api).join(","),
-            timezone: "Asia/Kolkata",
+            hourly: POLLUTANTS.map(p => p.api).join(","),
+            past_days: "1", forecast_days: "1", timezone: "Asia/Kolkata",
           });
           const data = await fetchJson(airUrl);
           const rows = Array.isArray(data) ? data : [data];
+          const now = currentIstHour();
           const cities = MAJOR_CITIES.map(([name, lat, lon], i) => {
-            const cur = rows[i]?.current || {};
-            const conc = {};
-            for (const p of POLLUTANTS) {
-              const v = cur[p.api];
-              conc[p.key] = v === null || v === undefined ? null : Number(v) / (p.key === "co" ? 1000 : 1);
+            const series = buildCpcbSeries(rows[i]?.hourly);
+            let latest = null;
+            for (const point of series) {
+              if (point.time <= now && point.aqi !== null) latest = point;
             }
-            const { aqi, prominent } = computeAqi(conc);
             return {
-              city: name, lat, lon, aqi, prominent, category: aqi === null ? "Unavailable" : aqiCategory(aqi),
-              pm25: conc.pm25, pm10: conc.pm10, updated: cur.time || null,
+              city: name, lat, lon,
+              aqi: latest?.aqi ?? null,
+              prominent: latest?.prominent ?? null,
+              category: latest?.category ?? "Unavailable",
+              pm25: latest?.raw?.pm25 ?? null,
+              pm10: latest?.raw?.pm10 ?? null,
+              updated: latest?.time ?? null,
+              source: "CAMS atmospheric model via Open-Meteo, CPCB averaging and AQI rules",
+              data_kind: "live_modelled",
             };
           });
           const output = json({ count: cities.length, cities, source: "CAMS via Open-Meteo, CPCB AQI",
@@ -620,6 +667,91 @@ export default {
           if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
           return output;
         } catch { return json({ error: "Live city air quality is temporarily unavailable." }, 502); }
+      }
+
+      if (url.pathname === "/api/stations/live") {
+        // Live CAMS-derived AQI for the located station directory. The static CPCB
+        // archive remains separate and is never used as a fallback for live values.
+        const cache = caches.default;
+        const cacheKey = new Request(new URL("/api/stations/live", url.origin));
+        const cached = await cache.match(cacheKey);
+        if (cached) return new Response(cached.body, cached);
+        try {
+          const directory = await loadAssetJson(env, "/data/stations.json");
+          const located = directory.stations.filter(s =>
+            s.lat !== null && s.lon !== null &&
+            Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon))
+          );
+          const liveById = new Map();
+          const batchSize = 120;
+          const now = currentIstHour();
+          const batches = [];
+          for (let i = 0; i < located.length; i += batchSize) batches.push(located.slice(i, i + batchSize));
+          // Keep upstream request concurrency at one. Bursting many multi-location
+          // requests at once can trigger Open-Meteo 429 responses on the free API.
+          for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+            const batch = batches[batchIndex];
+            const airUrl = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
+            airUrl.search = new URLSearchParams({
+              latitude: batch.map(s => String(s.lat)).join(","),
+              longitude: batch.map(s => String(s.lon)).join(","),
+              hourly: POLLUTANTS.map(p => p.api).join(","),
+              past_days: "1", forecast_days: "1", timezone: "Asia/Kolkata",
+            });
+            const payload = await fetchJson(airUrl, { retries: 3, timeoutMs: 20000 });
+            const responses = Array.isArray(payload) ? payload : [payload];
+            batch.forEach((station, i) => {
+              const series = buildCpcbSeries(responses[i]?.hourly);
+              let latest = null;
+              for (const point of series) {
+                if (point.time <= now && point.aqi !== null) latest = point;
+              }
+              if (!latest) return;
+              liveById.set(station.id, {
+                aqi: latest.aqi, category: latest.category, prominent: latest.prominent,
+                pm25: latest.raw?.pm25 ?? null, pm10: latest.raw?.pm10 ?? null,
+                ts: latest.time, source: "CAMS via Open-Meteo; CPCB rolling-average and pollutant-coverage rules",
+                data_kind: "live_modelled",
+              });
+            });
+            if (batchIndex < batches.length - 1) await wait(500);
+          }
+          const stations = directory.stations.map(station => ({
+            ...station, latest: liveById.get(station.id) || null,
+          }));
+          const fetchedAt = new Date().toISOString();
+          let persistence = { persisted: false, reason: "D1 binding is not configured" };
+          try { persistence = await persistLiveStations(env.ATMOSYN_DB, stations, fetchedAt); }
+          catch (error) {
+            console.error("D1 live station persistence failed", error && error.stack || error);
+            persistence = { persisted: false, reason: "D1 write failed" };
+          }
+          const output = json({
+            count: stations.length, live_count: liveById.size,
+            fetched_at: fetchedAt, persistence, data_kind: "live_modelled",
+            source: "CAMS atmospheric model via Open-Meteo; values are grid estimates, not CPCB monitor observations",
+            stations,
+          }, 200, { "cache-control": "public, max-age=300, s-maxage=600" });
+          const put = cache.put(cacheKey, output.clone());
+          if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+          return output;
+        } catch (error) {
+          console.error("Live station map error", error && error.stack || error);
+          return json({ error: "Live station estimates are temporarily unavailable. The static CPCB archive is not substituted for live data." }, 502);
+        }
+      }
+
+      if (url.pathname === "/api/stations/history") {
+        if (!env.ATMOSYN_DB) return json({ error: "Live history storage is not configured yet." }, 503);
+        const stationId = url.searchParams.get("station");
+        if (!isValidStationId(stationId)) return json({ error: "Provide a valid station id." }, 400);
+        const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 168, 1), 720);
+        const result = await env.ATMOSYN_DB.prepare(
+          "SELECT station_id, observed_at, fetched_at, aqi, pm25, pm10, prominent, source FROM station_live_observations WHERE station_id = ? ORDER BY observed_at DESC LIMIT ?"
+        ).bind(stationId, limit).all();
+        return json({ station_id: stationId, count: result.results?.length || 0,
+          observations: (result.results || []).reverse(), data_kind: "live_modelled_history" },
+          200, { "cache-control": "no-store" });
       }
 
       if (url.pathname === "/api/stations") {
@@ -711,5 +843,19 @@ export default {
       console.error("AtmoSyn API error", url.pathname, error && error.stack || error);
       return json({ error: "The service is temporarily unavailable. Please try again shortly." }, 502);
     }
+  },
+
+  async scheduled(controller, env, ctx) {
+    const base = (env.ATMOSYN_BASE_URL || "https://atmosyn.harshit2k9.workers.dev").replace(/\/$/, "");
+    const task = fetch(`${base}/api/stations/live`, {
+      headers: { "user-agent": "AtmoSyn scheduled live-data collector" },
+    }).then(async response => {
+      if (!response.ok) throw new Error(`Scheduled live collection failed: HTTP ${response.status}`);
+      const payload = await response.json();
+      console.log("AtmoSyn scheduled live collection", {
+        fetched_at: payload.fetched_at, live_count: payload.live_count, persistence: payload.persistence,
+      });
+    });
+    ctx.waitUntil(task);
   },
 };

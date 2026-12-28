@@ -94,3 +94,21 @@ curl "http://127.0.0.1:8787/api/environment?station=site_5469"
 curl "http://127.0.0.1:8787/api/forecast?station=site_5469&target=pm25"
 curl "http://127.0.0.1:8787/api/stations/nearest?latitude=28.6139&longitude=77.2090&limit=5"
 ```
+
+
+## Persisted live station history
+
+### `GET /api/stations/history?station=<id>&limit=<n>`
+
+Reads timestamped CAMS-derived station estimates collected by the Worker and stored in Cloudflare D1. `limit` defaults to 168 and is clamped to 1–720 observations. A 503 response means the D1 binding has not been configured. These are gridded model estimates, not official CPCB monitor readings.
+
+## Live national station map
+
+### `GET /api/stations/live`
+
+Returns the station directory with a live CAMS-derived CPCB-style AQI estimate for every station with coordinates. The Worker requests hourly CAMS pollutant series in coordinate batches, applies the rolling-average and minimum-coverage rules, and caches the assembled response briefly at the edge.
+
+- `latest.aqi`, `latest.category`, `latest.prominent`, `latest.pm25`, `latest.pm10`, `latest.ts`
+- `live_count` is the number of stations with enough current hourly pollutant coverage to calculate an overall AQI.
+- Missing live values remain `null`; the endpoint never falls back to the static CPCB archive.
+- These are CAMS grid estimates at station coordinates, not measurements from the CPCB instruments. The 2023–2026 CPCB archive remains available separately for historical analysis.

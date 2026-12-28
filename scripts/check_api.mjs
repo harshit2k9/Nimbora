@@ -43,14 +43,18 @@ const nearest = await get("/api/stations/nearest?latitude=28.6139&longitude=77.2
 check("nearest stations sorted", nearest.response.status === 200 && nearest.json?.results?.length === 3 && nearest.json.results[0].distance_km <= nearest.json.results[1].distance_km);
 
 const stations = await get("/api/stations");
-check("stations endpoint lists 350 with latest observed", stations.json?.count === 350 && stations.json.stations[0].latest?.aqi !== undefined);
+check("stations endpoint lists 350 with latest observed archive", stations.json?.count === 350 && stations.json.stations[0].latest?.aqi !== undefined);
+
+const liveStations = await get("/api/stations/live");
+check("national station map uses live CAMS estimates", liveStations.response.status === 200 && liveStations.json?.count === 350 && liveStations.json?.live_count > 0);
+check("live station map never substitutes archived observations", liveStations.json?.stations?.every(s => s.latest === null || s.latest.data_kind === "live_modelled"));
 
 const fcAqi = await get("/api/forecast?station=site_5469&target=aqi");
 const fcPm = await get("/api/forecast?station=site_5469&target=pm25");
 check("AQI forecast has 5 horizons", fcAqi.response.status === 200 && ["1", "3", "6", "12", "24"].every(h => Array.isArray(fcAqi.json?.horizons_data?.[h])));
-check("AQI forecast bounds ordered", Object.values(fcAqi.json.horizons_data).every(([p, lo, hi]) => lo <= p && p <= hi));
+check("AQI forecast does not publish uncalibrated CAMS intervals", fcAqi.json?.interval_status === "not_calibrated_for_live_inputs" && Object.values(fcAqi.json.horizons_data).every(([, lo, hi]) => lo === null && hi === null));
 check("PM2.5 forecast has 5 horizons", fcPm.response.status === 200 && ["1", "3", "6", "12", "24"].every(h => Array.isArray(fcPm.json?.horizons_data?.[h])));
-check("PM2.5 forecast bounds ordered", Object.values(fcPm.json.horizons_data).every(([p, lo, hi]) => lo <= p && p <= hi && lo >= 0));
+check("PM2.5 forecast does not publish uncalibrated CAMS intervals", fcPm.json?.interval_status === "not_calibrated_for_live_inputs" && Object.values(fcPm.json.horizons_data).every(([, lo, hi]) => lo === null && hi === null));
 check("forecast is live model inference", fcAqi.json?.mode === "live" && fcAqi.json?.data_kind === "live_model_forecast" && fcAqi.json?.method?.includes("request time"));
 const istNow = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 13).replace("T", " ") + ":00:00";
 const originMs = Date.parse(String(fcAqi.json?.origin || "").replace(" ", "T") + "Z");

@@ -24,6 +24,7 @@ export const api = {
   manifest: () => getJson("/data/manifest.json"),
   stations: () => getJson("/data/stations.json"),
   latest: () => getJson("/data/latest.json"),
+  stationsLive: () => getJson("/api/stations/live", { cache: false }),
   forecasts: (target) => getJson(`/data/forecasts_${target}.json`),
   explain: () => getJson("/data/explain.json"),
   metrics: () => getJson("/data/metrics.json"),

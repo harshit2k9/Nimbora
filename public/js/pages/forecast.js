@@ -89,7 +89,7 @@ export async function render(root, ctx) {
             <div class="grid cols-4">
               <article class="card kpi pad-sm"><span class="k-label">Live input ${state.target === "aqi" ? "AQI (CAMS-based)" : "PM2.5 (CAMS)"} at origin</span><span class="k-value">${C.num(latestObs, 1)}</span><span class="k-sub">${C.esc(C.fmtDateTime(origin))} IST</span></article>
               <article class="card kpi pad-sm"><span class="k-label">Predicted ${meta.label} (+${state.horizon} h)</span><span class="k-value">${C.num(hVals?.[0], 1)}</span><span class="k-sub">${state.target === "aqi" ? "CPCB AQI category: " + C.esc(C.aqiCategory(hVals?.[0])) : meta.unit}</span></article>
-              <article class="card kpi pad-sm"><span class="k-label">90% error range</span><span class="k-value">${C.num(hVals?.[1], 0)} – ${C.num(hVals?.[2], 0)}</span><span class="k-sub">Prediction ± 90th percentile of 2025 validation absolute errors</span></article>
+              <article class="card kpi pad-sm"><span class="k-label">Live uncertainty</span><span class="k-value" style="font-size:1.05rem">Not calibrated</span><span class="k-sub">CPCB validation errors are not transferred to CAMS inputs</span></article>
               <article class="card kpi pad-sm"><span class="k-label">Model</span><span class="k-value" style="font-size:1.15rem">XGBoost · temporal</span><span class="k-sub">Saved trees run live in the Worker · trained 2023–24, validated 2025, tested 2026</span></article>
             </div>
             <div class="note ${isLive ? "" : "warn"}" style="margin-top:10px">
@@ -97,12 +97,12 @@ export async function render(root, ctx) {
               <br><span class="small">${isLive ? "Inputs: Open-Meteo CAMS hourly pollutants for the past 5 days, converted to CPCB AQI with 24 h / 8 h averaging, plus Open-Meteo hourly weather. The saved Nimbora XGBoost trees are evaluated in the Worker on this live feature row for the current IST hour. The models were trained on CPCB station observations; live inputs come from CAMS and weather APIs, so these values are model estimates from live inputs, not official CPCB readings." : "This is the saved snapshot forecast, not a live evaluation."}</span>
             </div>
             <div class="chart-box" style="margin-top:10px"><canvas id="fcModelChart" aria-label="Observed history and XGBoost forecast trajectory chart"></canvas></div>
-            <p class="small muted" style="margin:8px 0 0">Solid: live CAMS ${meta.label} hourly values for the last hours before origin. Dashed: live XGBoost predictions at +1, +3, +6, +12 and +24 hours; shaded band: 90% error range. Lines between horizon points are guide lines only.</p>
+            <p class="small muted" style="margin:8px 0 0">Solid: live CAMS ${meta.label} hourly values for the last hours before origin. Dashed: live XGBoost predictions at +1, +3, +6, +12 and +24 hours. No uncertainty band is shown until the model is calibrated on live-domain inputs. Lines between horizon points are guide lines only.</p>
             <div class="flex between" style="margin-top:10px;align-items:center">
               <h3>Forecast table</h3>
               <button class="btn small" type="button" id="fcDownload">⬇ Download forecast CSV</button>
             </div>
-            ${C.tableHtml(["Horizon", "Forecast time (IST)", `Predicted ${meta.label}`, "Lower (90%)", "Upper (90%)", "Category / unit"], rowsForecast, { numeric: [0, 2, 3, 4] })}
+            ${C.tableHtml(["Horizon", "Forecast time (IST)", `Predicted ${meta.label}`, "Lower bound", "Upper bound", "Category / unit"], rowsForecast, { numeric: [0, 2, 3, 4] })}
             <details class="accordion" style="margin-top:10px"><summary>Pollutant and weather context at the origin (live inputs)</summary>
               ${C.tableHtml(["Variable", "Value at origin"], ctxLabels.map(([k, label]) => [C.esc(label), C.num(inputs[k], 2)]), { numeric: [1], hidden: true })}
               <p class="tiny muted" style="margin:6px 0 0">Live CAMS pollutant values and Open-Meteo weather at the origin hour. Missing inputs are shown as "–". Weather context is shown for information and is not a causal attribution.</p>
@@ -231,8 +231,14 @@ function renderPlanner(el, ctx, station, fcAqi, hist, env) {
   const originHours = C.isoToHours(origin);
   const hs = C.HORIZONS;
   const predKnown = [Number(fcAqi.inputs?.aqi_last_obs), ...hs.map(h => Number(fcAqi.horizons_data[String(h)]?.[0]))];
-  const loKnown = hs.map(h => Number(fcAqi.horizons_data[String(h)]?.[1]));
-  const hiKnown = hs.map(h => Number(fcAqi.horizons_data[String(h)]?.[2]));
+  const loKnown = hs.map(h => {
+    const v = fcAqi.horizons_data[String(h)]?.[1];
+    return v === null || v === undefined ? NaN : Number(v);
+  });
+  const hiKnown = hs.map(h => {
+    const v = fcAqi.horizons_data[String(h)]?.[2];
+    return v === null || v === undefined ? NaN : Number(v);
+  });
   const hourly = [];
   for (let h = 0; h <= 24; h++) {
     const pred = h === 0 ? predKnown[0] : interp([0, ...hs], predKnown, h);
@@ -274,7 +280,7 @@ function renderPlanner(el, ctx, station, fcAqi, hist, env) {
     el.innerHTML = `
       <div class="controls" style="margin-bottom:10px">
         <div class="field" style="max-width:190px"><label for="plWin">Activity window duration</label><select id="plWin">${[1, 2, 3].map(w => `<option value="${w}"${w === state.windowH ? " selected" : ""}>${w} hour${w > 1 ? "s" : ""}</option>`).join("")}</select></div>
-        <div class="field" style="max-width:260px"><label for="plWidth">Maximum acceptable 90% interval width (AQI)</label><input id="plWidth" type="number" min="40" max="300" step="10" value="${state.maxWidth}"></div>
+        <div class="field" style="max-width:260px"><label for="plWidth">Maximum acceptable interval width (AQI)</label><input id="plWidth" type="number" min="40" max="300" step="10" value="${state.maxWidth}"></div>
       </div>
       <div class="grid cols-4" style="margin-bottom:10px">
         <article class="card kpi pad-sm"><span class="k-label">Forecast origin (input data)</span><span class="k-value" style="font-size:1.05rem">${C.esc(C.fmtDateTime(origin))}</span><span class="k-sub">IST</span></article>
@@ -290,7 +296,7 @@ function renderPlanner(el, ctx, station, fcAqi, hist, env) {
           <article class="card kpi pad-sm"><span class="k-label">Predicted 24 h peak</span><span class="k-value">${C.num(res.peakRow.pred, 0)}</span><span class="k-sub">at ${C.esc(C.fmtHour(res.peakRow.ts))} IST</span></article>
         </div>`}
       <div class="chart-box"><canvas id="plChart" aria-label="Safer-time planner forecast chart"></canvas></div>
-      <p class="small muted" style="margin:8px 0 10px">${fcAqi.mode === "live" ? "Live CAMS AQI for recent hours" : "Observed AQI (last 48 hours before origin)"}, hourly forecast interpolated between the saved model horizons (1, 3, 6, 12, 24 h) evaluated live, and the 90% error range from 2025 validation errors. Intermediate hours are linear interpolations used only for ranking windows.</p>
+      <p class="small muted" style="margin:8px 0 10px">${fcAqi.mode === "live" ? "Live CAMS AQI for recent hours" : "Observed AQI (last 48 hours before origin)"}, with hourly predictions interpolated between the saved model horizons. No 90% interval is reported because live-domain calibration is pending; the planner withholds a recommended window until that uncertainty is validated.</p>
       <div class="flex between" style="align-items:center"><h3>Ranked forecast windows</h3><button class="btn small" type="button" id="plDownload">⬇ Download window ranking CSV</button></div>
       ${C.tableHtml(["Rank", "Start (IST)", "End (IST)", "Predicted AQI", "90% lower", "90% upper", "Interval width", "Category"], res.rows.slice(0, 12).map((w, i) => [
         res.reasons.length === 0 && i === 0 ? "<strong>1 · best</strong>" : String(i + 1),

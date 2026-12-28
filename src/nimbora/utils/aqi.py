@@ -127,7 +127,8 @@ def compute_aqi(concentrations: dict[str, float | None]) -> tuple[float | None, 
 
     Returns
     -------
-    (aqi, prominent_pollutant) or (None, None) if no valid pollutant is given.
+    (aqi, prominent_pollutant) or (None, None) if fewer than three pollutant
+    sub-indices are valid or neither PM2.5 nor PM10 is available.
     """
     scores: dict[str, float] = {}
     for p, c in concentrations.items():
@@ -136,7 +137,9 @@ def compute_aqi(concentrations: dict[str, float | None]) -> tuple[float | None, 
         s = sub_index(p, c)
         if s is not None:
             scores[p] = s
-    if not scores:
+    # CPCB overall AQI requires at least three pollutant sub-indices,
+    # including at least one particulate pollutant (PM2.5 or PM10).
+    if len(scores) < 3 or not ({"pm25", "pm10"} & scores.keys()):
         return None, None
     prominent = max(scores, key=lambda k: scores[k])
     return scores[prominent], prominent
