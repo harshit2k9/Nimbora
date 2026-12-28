@@ -102,9 +102,9 @@ export async function render(root, ctx) {
 
         <section class="section grid sidebar">
           <div class="card">
-            <div class="card-title"><h3>Live AQI · last 24 h and next 24 h</h3><span class="badge forecast">CAMS FORECAST</span></div>
+            <div class="card-title"><h3>Live AQI context · CAMS history and forecast</h3><span class="badge forecast">CAMS FORECAST</span></div>
             <div class="chart-box"><canvas id="ovAirChart" aria-label="Live air quality history and forecast chart"></canvas></div>
-            <p class="small muted" style="margin:8px 0 0">Current AQI uses a fresh CPCB monitor reading when available; otherwise the displayed value is a labelled CAMS grid estimate. The 24-hour outlook above is a model forecast. Archived CPCB history snapshot: ${C.esc(C.fmtDateTime(latest.ts))} IST.</p>
+            <p class="small muted" style="margin:8px 0 0">The current marker uses a fresh CPCB monitor reading when available; the trailing time series and 24-hour outlook are CAMS model data. When CPCB data is unavailable, the current AQI falls back to a labelled CAMS grid estimate. Archived CPCB history snapshot: ${C.esc(C.fmtDateTime(latest.ts))} IST.</p>
           </div>
           <div class="card">
             <div class="card-title"><h3>Station map · CPCB monitor observations</h3><span class="badge observed">LIVE CPCB FEED</span></div>
