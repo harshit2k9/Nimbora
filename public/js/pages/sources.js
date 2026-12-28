@@ -1,5 +1,3 @@
-import * as C from "../core.js";
-
 export async function render(root) {
   root.innerHTML =
     '<div class="page-head"><div><p class="eyebrow">Transparency & provenance</p><h1>Data Sources & Methodology</h1><p class="subtitle">Understand where each AtmoSyn value comes from, how freshness is assessed and which outputs are observations versus model estimates or forecasts.</p></div></div>' +
