@@ -7,7 +7,8 @@
 | Live weather, hourly and 7-day forecasts | Open-Meteo forecast API (`api.open-meteo.com`) | Live API | Free, no API key. Modelled at requested coordinates. |
 | Live place search | Open-Meteo geocoding API (`geocoding-api.open-meteo.com`) | Live API | Cached at edge 30–60 min. |
 | Live air quality | Open-Meteo air-quality API (`air-quality-api.open-meteo.com`, CAMS atmospheric model) | Live API, modelled | Pollutant concentrations converted to CPCB AQI by the Worker. Not official CPCB monitor readings. |
-| Station directory and coordinates | Vonter/india-cpcb-aqi mirror of CPCB; coordinates from xKDR Forum India Air Quality Database | Snapshot | 350 stations; 335 with coordinates. |
+| Station directory and coordinates | Vonter/india-cpcb-aqi mirror of CPCB; coordinates from xKDR Forum India Air Quality Database | Snapshot metadata | 350 stations; 335 with coordinates. |
+| National station map current values | Open-Meteo CAMS hourly pollutant series at station coordinates, batched by the Worker | Live modelled estimates | CPCB rolling-average and minimum-coverage rules; no fallback to archived CPCB readings. Not official monitor observations. |
 | Station hourly observations / AQI / PM2.5 / pollutants / weather features | Nimbora processed CPCB panel (1 Jan 2023 – 30 Nov 2026, IST) | Snapshot / full dataset | Official hourly CPCB AQI as published, never recomputed. |
 | Live forecasts | Saved Nimbora XGBoost models evaluated in the Worker + live Open-Meteo CAMS hourly pollutants and weather (past 5 days) | Live model forecast | Origin: current IST hour. `/api/forecast/snapshot` keeps the batch snapshot forecast (origin 30 Nov 2026 23:00 IST) for research comparison. |
 | Anomalies, episodes, high-pollution windows | Saved Nimbora Gaussian anomaly model and pipeline | Derived / full dataset | Thresholds from 2025 calibration. |

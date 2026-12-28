@@ -27,11 +27,12 @@ export async function render(root, ctx) {
     const station = ctx.activeStation();
     if (!station) { body.innerHTML = C.errorHtml("No station selected", "Select a monitoring station from the location bar."); return; }
     try {
-      const [liveRes, fcAqi, fcPm, hist] = await Promise.all([
+      const [liveRes, fcAqi, fcPm, hist, liveStationsData] = await Promise.all([
         fetchLive(ctx),
         api.forecast(station.id, "aqi"),
         api.forecast(station.id, "pm25"),
         api.history(station.id),
+        api.stationsLive().catch(() => ({ stations: [] })),
       ]);
       const { env } = liveRes;
       const air = env.airQuality;
@@ -65,8 +66,10 @@ export async function render(root, ctx) {
         { title: "Humidity vs PM2.5", stat: C.pearson(pairs("rh", "pm25")), xLabel: "Daily mean humidity (%)", a: "humidity", b: "PM2.5" },
       ];
 
-      const observedStations = ctx.stations.map(s => ({ ...s, latest: ctx.latest[s.id] })).filter(s => s.latest && s.latest.aqi !== null);
-      const sortedObs = [...observedStations].sort((a, b) => b.latest.aqi - a.latest.aqi);
+      const liveStations = (liveStationsData.stations || [])
+        .map(s => ({ ...s, latest: s.latest }))
+        .filter(s => s.latest && s.latest.aqi !== null);
+      const sortedObs = [...liveStations].sort((a, b) => b.latest.aqi - a.latest.aqi);
 
       body.innerHTML = `
         <section class="hero">
@@ -89,7 +92,7 @@ export async function render(root, ctx) {
           <div class="grid cols-6">
             <article class="card kpi"><span class="k-label">Live CPCB AQI</span><span class="k-value" style="color:${color === "#FFD700" ? "#b45309" : color}">${air ? C.num(air.aqi, 0) : "–"}</span><span class="k-sub">${air ? C.esc(air.category) : "Unavailable"}</span></article>
             <article class="card kpi"><span class="k-label">PM2.5 (live)</span><span class="k-value">${C.num(airNow.pm25, 1)} <span class="small muted">µg/m³</span></span><span class="k-sub">CAMS at this location</span></article>
-            <article class="card kpi"><span class="k-label">Observed AQI (snapshot)</span><span class="k-value">${C.num(latest.aqi, 0)}</span><span class="k-sub">${C.esc(latest.category || "–")} · ${C.esc(C.fmtDateTime(latest.ts))} IST</span></article>
+            <article class="card kpi"><span class="k-label">CPCB observed AQI (archive)</span><span class="k-value">${C.num(latest.aqi, 0)}</span><span class="k-sub">${C.esc(latest.category || "–")} · ${C.esc(C.fmtDateTime(latest.ts))} IST</span></article>
             <article class="card kpi"><span class="k-label">30-day mean AQI</span><span class="k-value">${C.num(latest.mean_aqi_30d, 0)}</span><span class="k-sub">Observed CPCB hours</span></article>
             <article class="card kpi"><span class="k-label">Live XGBoost AQI +1 h</span><span class="k-value">${C.num(xAqi1?.[0], 1)}</span><span class="k-sub">${C.esc(C.aqiCategory(xAqi1?.[0]))} · live interval not calibrated</span></article>
             <article class="card kpi"><span class="k-label">Live XGBoost AQI +24 h</span><span class="k-value">${C.num(xAqi24?.[0], 1)}</span><span class="k-sub">${C.esc(C.aqiCategory(xAqi24?.[0]))} · live interval not calibrated</span></article>
@@ -103,10 +106,10 @@ export async function render(root, ctx) {
             <p class="small muted" style="margin:8px 0 0">Modelled at the station / place coordinates by the CAMS atmospheric model via Open-Meteo and converted to CPCB AQI. It can differ from the official CPCB monitor. Observed CPCB snapshot: ${C.esc(C.fmtDateTime(latest.ts))} IST.</p>
           </div>
           <div class="card">
-            <div class="card-title"><h3>Station map · latest observed AQI</h3><span class="badge observed">SNAPSHOT ${C.esc(C.fmtDateShort(ctx.manifest?.snapshot_time))}</span></div>
-            <div class="map" id="ovMap" role="application" aria-label="Map of monitoring stations coloured by observed AQI"></div>
+            <div class="card-title"><h3>Station map · live CAMS-derived AQI</h3><span class="badge live">LIVE MODEL ESTIMATES</span></div>
+            <div class="map" id="ovMap" role="application" aria-label="Map of monitoring stations coloured by live CAMS-derived AQI"></div>
             <div id="ovLegend"></div>
-            <p class="small muted" style="margin:8px 0 0">Click a marker to select that station everywhere in AtmoSyn. ${observedStations.length} stations with an observed AQI.</p>
+            <p class="small muted" style="margin:8px 0 0">Click a marker to select that station everywhere in AtmoSyn. ${liveStations.length} stations with valid live CAMS-derived AQI${liveStationsData.fetched_at ? " · fetched " + C.fmtDateTime(liveStationsData.fetched_at) + " UTC" : ""}. These are gridded model estimates, not official CPCB readings.</p>
           </div>
         </section>
 
@@ -138,7 +141,7 @@ export async function render(root, ctx) {
             <p class="small muted" style="margin:8px 0 0">Detected by Gaussian anomaly detection on causal pollution features. A statistical anomaly is not proof of an incident or a specific source.</p>
           </div>
           <div class="card">
-            <div class="card-title"><h3>Most polluted and cleanest stations</h3><span class="badge observed">SNAPSHOT</span></div>
+            <div class="card-title"><h3>Most polluted and cleanest stations</h3><span class="badge live">LIVE CAMS</span></div>
             <div class="grid cols-2">
               <div>
                 <h4 class="small muted" style="text-transform:uppercase;letter-spacing:.06em">Most polluted now</h4>
@@ -153,7 +156,7 @@ export async function render(root, ctx) {
         </section>
 
         <div class="note small" style="margin-top:16px">
-          <strong>Data kinds:</strong> live weather and CAMS air quality come from Open-Meteo API calls at request time. Observed CPCB history, station map values and anomalies are from the research snapshot (${C.esc(C.fmtDateTime(ctx.manifest?.snapshot_time))} IST). XGBoost forecasts are live model predictions: the saved Nimbora trees run in the Worker on live Open-Meteo CAMS air-quality and weather inputs at request time. No value is replaced with a mock value when a source is unavailable.
+          <strong>Data kinds:</strong> live weather, selected-location CAMS air quality, the national station map and XGBoost forecasts come from Open-Meteo API calls at request time. Historical CPCB observations, station baselines and anomaly events remain from the research snapshot (${C.esc(C.fmtDateTime(ctx.manifest?.snapshot_time))} IST). XGBoost forecasts are live model predictions: the saved Nimbora trees run in the Worker on live Open-Meteo CAMS air-quality and weather inputs at request time. No value is replaced with a mock value when a source is unavailable.
         </div>`;
 
       // Charts
@@ -179,7 +182,7 @@ export async function render(root, ctx) {
 
       // Map
       const map = createMap(body.querySelector("#ovMap"), {
-        points: observedStations, center: [22.5, 79.5], zoom: 5,
+        points: liveStations, center: [22.5, 79.5], zoom: 5,
         colorFn: p => C.aqiColor(p.latest.aqi),
         radiusFn: p => 5 + Math.min(7, Number(p.latest.aqi || 0) / 70),
         tooltipFn: p => `${p.name.split(" - ")[0]} · AQI ${C.num(p.latest.aqi, 0)} (${p.latest.category})`,

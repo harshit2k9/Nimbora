@@ -637,6 +637,67 @@ export default {
         } catch { return json({ error: "Live city air quality is temporarily unavailable." }, 502); }
       }
 
+      if (url.pathname === "/api/stations/live") {
+        // Live CAMS-derived AQI for the located station directory. The static CPCB
+        // archive remains separate and is never used as a fallback for live values.
+        const cache = caches.default;
+        const cacheKey = new Request(new URL("/api/stations/live", url.origin));
+        const cached = await cache.match(cacheKey);
+        if (cached) return new Response(cached.body, cached);
+        try {
+          const directory = await loadAssetJson(env, "/data/stations.json");
+          const located = directory.stations.filter(s =>
+            s.lat !== null && s.lon !== null &&
+            Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon))
+          );
+          const liveById = new Map();
+          const batchSize = 40;
+          const now = currentIstHour();
+          const batches = [];
+          for (let i = 0; i < located.length; i += batchSize) batches.push(located.slice(i, i + batchSize));
+          await Promise.all(batches.map(async batch => {
+            const airUrl = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
+            airUrl.search = new URLSearchParams({
+              latitude: batch.map(s => String(s.lat)).join(","),
+              longitude: batch.map(s => String(s.lon)).join(","),
+              hourly: POLLUTANTS.map(p => p.api).join(","),
+              past_days: "1", forecast_days: "1", timezone: "Asia/Kolkata",
+            });
+            const payload = await fetchJson(airUrl);
+            const responses = Array.isArray(payload) ? payload : [payload];
+            batch.forEach((station, i) => {
+              const series = buildCpcbSeries(responses[i]?.hourly);
+              let latest = null;
+              for (const point of series) {
+                if (point.time <= now && point.aqi !== null) latest = point;
+              }
+              if (!latest) return;
+              liveById.set(station.id, {
+                aqi: latest.aqi, category: latest.category, prominent: latest.prominent,
+                pm25: latest.raw?.pm25 ?? null, pm10: latest.raw?.pm10 ?? null,
+                ts: latest.time, source: "CAMS via Open-Meteo; CPCB rolling-average and pollutant-coverage rules",
+                data_kind: "live_modelled",
+              });
+            });
+          }));
+          const stations = directory.stations.map(station => ({
+            ...station, latest: liveById.get(station.id) || null,
+          }));
+          const output = json({
+            count: stations.length, live_count: liveById.size,
+            fetched_at: new Date().toISOString(), data_kind: "live_modelled",
+            source: "CAMS atmospheric model via Open-Meteo; values are grid estimates, not CPCB monitor observations",
+            stations,
+          }, 200, { "cache-control": "public, max-age=300, s-maxage=600" });
+          const put = cache.put(cacheKey, output.clone());
+          if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+          return output;
+        } catch (error) {
+          console.error("Live station map error", error && error.stack || error);
+          return json({ error: "Live station estimates are temporarily unavailable. The static CPCB archive is not substituted for live data." }, 502);
+        }
+      }
+
       if (url.pathname === "/api/stations") {
         const [stations, latest] = await Promise.all([
           loadAssetJson(env, "/data/stations.json"),
