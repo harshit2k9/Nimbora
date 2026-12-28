@@ -58,7 +58,7 @@ def test_sub_index_pm25_breakpoints():
 
 
 def test_compute_aqi_prominent_pollutant():
-    aqi, pollutant = compute_aqi({"pm25": 90, "pm10": 100})
+    aqi, pollutant = compute_aqi({"pm25": 90, "pm10": 100, "no2": 80})
     assert aqi == 200 and pollutant == "pm25"
     aqi, pollutant = compute_aqi({"pm25": None, "pm10": 250})
     assert aqi == 200 and pollutant == "pm10"

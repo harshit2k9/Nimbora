@@ -127,7 +127,8 @@ def compute_aqi(concentrations: dict[str, float | None]) -> tuple[float | None, 
 
     Returns
     -------
-    (aqi, prominent_pollutant) or (None, None) if no valid pollutant is given.
+    (aqi, prominent_pollutant) or (None, None) if fewer than three pollutant
+    sub-indices are valid or neither PM2.5 nor PM10 is available.
     """
     scores: dict[str, float] = {}
     for p, c in concentrations.items():

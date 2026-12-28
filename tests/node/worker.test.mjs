@@ -64,7 +64,7 @@ test("CPCB series converts CO to mg/m3 and applies 24 h and 8 h averaging window
     sulphur_dioxide: Array(n).fill(10), carbon_monoxide: Array(n).fill(1000), ozone: Array(n).fill(20), ammonia: Array(n).fill(100),
   };
   const series = buildCpcbSeries(hourly);
-  assert.equal(series.length, 10);
+  assert.equal(series.length, 24);
   // CO/O3 are ready after 6 of 8 hours, but overall AQI still needs 3 pollutants
   // including PM. 24-hour pollutants become eligible after 16 valid hours.
   assert.equal(series[5].aqi, null);

@@ -43,7 +43,11 @@ const nearest = await get("/api/stations/nearest?latitude=28.6139&longitude=77.2
 check("nearest stations sorted", nearest.response.status === 200 && nearest.json?.results?.length === 3 && nearest.json.results[0].distance_km <= nearest.json.results[1].distance_km);
 
 const stations = await get("/api/stations");
-check("stations endpoint lists 350 with latest observed", stations.json?.count === 350 && stations.json.stations[0].latest?.aqi !== undefined);
+check("stations endpoint lists 350 with latest observed archive", stations.json?.count === 350 && stations.json.stations[0].latest?.aqi !== undefined);
+
+const liveStations = await get("/api/stations/live");
+check("national station map uses live CAMS estimates", liveStations.response.status === 200 && liveStations.json?.count === 350 && liveStations.json?.live_count > 0);
+check("live station map never substitutes archived observations", liveStations.json?.stations?.every(s => s.latest === null || s.latest.data_kind === "live_modelled"));
 
 const fcAqi = await get("/api/forecast?station=site_5469&target=aqi");
 const fcPm = await get("/api/forecast?station=site_5469&target=pm25");
