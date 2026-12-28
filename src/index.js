@@ -410,14 +410,14 @@ export function parseCpcbTimestamp(value) {
 
 function cpcbPollutantKey(value) {
   const key = String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  return ({
-    pm25: "pm25", pm2: "pm25", pm10: "pm10",
-    no2: "no2", nitrogendioxide: "no2",
-    so2: "so2", sulphurdioxide: "so2", sulfurdioxide: "so2",
-    co: "co", carbonmonoxide: "co",
-    o3: "o3", ozone: "o3",
-    nh3: "nh3", ammonia: "nh3",
-  })[key] || null;
+  if (key.includes("pm25") || key === "pm2") return "pm25";
+  if (key.includes("pm10")) return "pm10";
+  if (key.includes("no2") || key.includes("nitrogendioxide")) return "no2";
+  if (key.includes("so2") || key.includes("sulphurdioxide") || key.includes("sulfurdioxide")) return "so2";
+  if (key === "co" || key.includes("carbonmonoxide")) return "co";
+  if (key === "o3" || key.includes("ozone")) return "o3";
+  if (key === "nh3" || key.includes("ammonia")) return "nh3";
+  return null;
 }
 
 /**
@@ -438,12 +438,10 @@ export function normalizeCpcbLiveFeed(payload, nowMs = Date.now()) {
         const lastUpdate = String(station.lastUpdate || "").trim();
         const observedAt = parseCpcbTimestamp(lastUpdate);
         const ageMs = observedAt ? nowMs - Date.parse(observedAt) : null;
-        const aqi = parseCpcbNumber(
-          station.airQualityIndexValue ??
-          station.airQualityIndex?.value ??
-          station.airQualityIndex?.Value ??
-          station.avg
-        );
+        const aqi = parseCpcbNumber(station.airQualityIndexValue) ??
+          parseCpcbNumber(station.airQualityIndex?.value) ??
+          parseCpcbNumber(station.airQualityIndex?.Value) ??
+          parseCpcbNumber(station.avg);
         const pollutants = {};
         for (const metric of station.pollutants || []) {
           const key = cpcbPollutantKey(metric.indexId || metric.name);
