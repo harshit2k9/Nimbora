@@ -44,6 +44,8 @@ test("computeAqi returns the max sub-index and prominent pollutant", () => {
   const none = computeAqi({ pm25: null, pm10: null });
   assert.equal(none.aqi, null);
   assert.equal(none.prominent, null);
+  assert.deepEqual(computeAqi({ pm25: 60, no2: 40 }).aqi, null);
+  assert.deepEqual(computeAqi({ no2: 40, so2: 10, o3: 20 }).aqi, null);
 });
 
 test("rollingMean uses a trailing window and a minimum number of valid values", () => {
@@ -54,7 +56,7 @@ test("rollingMean uses a trailing window and a minimum number of valid values", 
 });
 
 test("CPCB series converts CO to mg/m3 and applies 24 h and 8 h averaging windows", () => {
-  const times = Array.from({ length: 10 }, (_, i) => `2026-12-28T${String(i).padStart(2, "0")}:00`);
+  const times = Array.from({ length: 24 }, (_, i) => `2026-12-28T${String(i).padStart(2, "0")}:00`);
   const n = times.length;
   const hourly = {
     time: times,
@@ -63,12 +65,14 @@ test("CPCB series converts CO to mg/m3 and applies 24 h and 8 h averaging window
   };
   const series = buildCpcbSeries(hourly);
   assert.equal(series.length, 10);
-  // PM2.5 / PM10 / NO2 need 6 valid hours before contributing to the AQI
-  assert.equal(series[4].aqi, 50); // only CO/O3 rolling averages are ready yet
-  assert.equal(series[5].aqi, 100); // PM2.5 and PM10 reach sub-index 100
-  assert.equal(series[5].raw.co, 1); // 1000 ug/m3 -> 1 mg/m3
-  assert.equal(series[9].raw.pm25, 60);
-  assert.equal(series[5].prominent, "pm25");
+  // CO/O3 are ready after 6 of 8 hours, but overall AQI still needs 3 pollutants
+  // including PM. 24-hour pollutants become eligible after 16 valid hours.
+  assert.equal(series[5].aqi, null);
+  assert.equal(series[14].aqi, null);
+  assert.equal(series[15].aqi, 100);
+  assert.equal(series[15].raw.co, 1); // 1000 ug/m3 -> 1 mg/m3
+  assert.equal(series[23].raw.pm25, 60);
+  assert.equal(series[15].prominent, "pm25");
 });
 
 test("summarizeLiveAir separates history and next-24h forecast and prefers current pollutants", () => {

@@ -48,9 +48,9 @@ check("stations endpoint lists 350 with latest observed", stations.json?.count =
 const fcAqi = await get("/api/forecast?station=site_5469&target=aqi");
 const fcPm = await get("/api/forecast?station=site_5469&target=pm25");
 check("AQI forecast has 5 horizons", fcAqi.response.status === 200 && ["1", "3", "6", "12", "24"].every(h => Array.isArray(fcAqi.json?.horizons_data?.[h])));
-check("AQI forecast bounds ordered", Object.values(fcAqi.json.horizons_data).every(([p, lo, hi]) => lo <= p && p <= hi));
+check("AQI forecast does not publish uncalibrated CAMS intervals", fcAqi.json?.interval_status === "not_calibrated_for_live_inputs" && Object.values(fcAqi.json.horizons_data).every(([, lo, hi]) => lo === null && hi === null));
 check("PM2.5 forecast has 5 horizons", fcPm.response.status === 200 && ["1", "3", "6", "12", "24"].every(h => Array.isArray(fcPm.json?.horizons_data?.[h])));
-check("PM2.5 forecast bounds ordered", Object.values(fcPm.json.horizons_data).every(([p, lo, hi]) => lo <= p && p <= hi && lo >= 0));
+check("PM2.5 forecast does not publish uncalibrated CAMS intervals", fcPm.json?.interval_status === "not_calibrated_for_live_inputs" && Object.values(fcPm.json.horizons_data).every(([, lo, hi]) => lo === null && hi === null));
 check("forecast is live model inference", fcAqi.json?.mode === "live" && fcAqi.json?.data_kind === "live_model_forecast" && fcAqi.json?.method?.includes("request time"));
 const istNow = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 13).replace("T", " ") + ":00:00";
 const originMs = Date.parse(String(fcAqi.json?.origin || "").replace(" ", "T") + "Z");

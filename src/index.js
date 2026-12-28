@@ -83,7 +83,10 @@ export function computeAqi(concentrations) {
     if (s !== null && s !== undefined) scores[p] = s;
   }
   const keys = Object.keys(scores);
-  if (!keys.length) return { aqi: null, prominent: null };
+  // CPCB overall AQI is valid only with at least three pollutant sub-indices,
+  // including at least one particulate-matter pollutant (PM2.5 or PM10).
+  const hasParticulate = Object.hasOwn(scores, "pm25") || Object.hasOwn(scores, "pm10");
+  if (keys.length < 3 || !hasParticulate) return { aqi: null, prominent: null };
   let prominent = keys[0];
   for (const k of keys) if (scores[k] > scores[prominent]) prominent = k;
   return { aqi: scores[prominent], prominent };
@@ -119,8 +122,10 @@ export function buildCpcbSeries(hourly) {
     });
   }
   const averaged = {};
-  for (const key of ["pm25", "pm10", "no2", "so2", "nh3"]) averaged[key] = rollingMean(raw[key], 24, 6);
-  for (const key of ["co", "o3"]) averaged[key] = rollingMean(raw[key], 8, 3);
+  // CPCB 24-hour pollutants require at least 16 valid hourly values.
+  // CO and O3 use 8-hour averages; require at least 6 valid values.
+  for (const key of ["pm25", "pm10", "no2", "so2", "nh3"]) averaged[key] = rollingMean(raw[key], 24, 16);
+  for (const key of ["co", "o3"]) averaged[key] = rollingMean(raw[key], 8, 6);
   const rows = [];
   for (let i = 0; i < n; i++) {
     const conc = {};
@@ -448,7 +453,9 @@ async function computeLiveForecast(env, station, target) {
   const horizons_data = {};
   for (const hm of model.horizons) {
     const p = Number(preds[String(hm.h)]);
-    const q = Number(hm.error_q90);
+    // CPCB-domain validation errors are not a calibrated interval for CAMS inputs.
+    // Only report bounds when a separate live-domain calibration is exported.
+    const q = Number(hm.live_error_q90);
     let lo = Number.isFinite(q) ? p - q : null;
     let hi = Number.isFinite(q) ? p + q : null;
     if (target === "pm25") {
@@ -471,7 +478,9 @@ async function computeLiveForecast(env, station, target) {
     method: "Saved Nimbora XGBoost temporal models evaluated at request time (live inference in the Cloudflare Worker)",
     data_kind: "live_model_forecast",
     inputs_source: "Open-Meteo CAMS hourly pollutants converted to CPCB AQI + Open-Meteo hourly weather, past 5 days up to the current IST hour",
-    model_source: "Nimbora temporal XGBoost models (exp_temporal), best_iteration trees, 90% range from 2025 validation errors",
+    interval_status: "not_calibrated_for_live_inputs",
+    interval_note: "No prediction interval is shown: CPCB-observation validation errors are not calibrated for CAMS model inputs.",
+    model_source: "Nimbora temporal XGBoost models trained on CPCB station observations and evaluated on live CAMS/Open-Meteo inputs; transfer performance is not yet independently validated.",
   };
 }
 
@@ -596,22 +605,28 @@ export default {
           airUrl.search = new URLSearchParams({
             latitude: MAJOR_CITIES.map(c => c[1]).join(","),
             longitude: MAJOR_CITIES.map(c => c[2]).join(","),
-            current: POLLUTANTS.map(p => p.api).join(","),
-            timezone: "Asia/Kolkata",
+            hourly: POLLUTANTS.map(p => p.api).join(","),
+            past_days: "1", forecast_days: "1", timezone: "Asia/Kolkata",
           });
           const data = await fetchJson(airUrl);
           const rows = Array.isArray(data) ? data : [data];
+          const now = currentIstHour();
           const cities = MAJOR_CITIES.map(([name, lat, lon], i) => {
-            const cur = rows[i]?.current || {};
-            const conc = {};
-            for (const p of POLLUTANTS) {
-              const v = cur[p.api];
-              conc[p.key] = v === null || v === undefined ? null : Number(v) / (p.key === "co" ? 1000 : 1);
+            const series = buildCpcbSeries(rows[i]?.hourly);
+            let latest = null;
+            for (const point of series) {
+              if (point.time <= now && point.aqi !== null) latest = point;
             }
-            const { aqi, prominent } = computeAqi(conc);
             return {
-              city: name, lat, lon, aqi, prominent, category: aqi === null ? "Unavailable" : aqiCategory(aqi),
-              pm25: conc.pm25, pm10: conc.pm10, updated: cur.time || null,
+              city: name, lat, lon,
+              aqi: latest?.aqi ?? null,
+              prominent: latest?.prominent ?? null,
+              category: latest?.category ?? "Unavailable",
+              pm25: latest?.raw?.pm25 ?? null,
+              pm10: latest?.raw?.pm10 ?? null,
+              updated: latest?.time ?? null,
+              source: "CAMS atmospheric model via Open-Meteo, CPCB averaging and AQI rules",
+              data_kind: "live_modelled",
             };
           });
           const output = json({ count: cities.length, cities, source: "CAMS via Open-Meteo, CPCB AQI",

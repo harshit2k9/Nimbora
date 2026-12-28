@@ -20,8 +20,9 @@ Licences: CPCB-derived data via Vonter/india-cpcb-aqi (ODbL 1.0); station coordi
 The Worker ports the CPCB sub-index method (`computeAqi`, `subIndex`, `rollingMean`, `buildCpcbSeries` in `src/index.js`):
 
 1. Pollutant concentrations: PM2.5, PM10, NO₂, SO₂, NH₃ in µg/m³; CO and O₃ use CPCB averaging rules. CO from the API (µg/m³) is divided by 1000 to mg/m³.
-2. Rolling averages: PM2.5, PM10, NO₂, SO₂, NH₃ use a trailing 24-hour mean (minimum 6 valid values); CO and O₃ use a trailing 8-hour mean (minimum 3 valid values).
-3. Each pollutant gets a CPCB sub-index from official breakpoints (0–500); overall AQI = maximum sub-index; the pollutant with the maximum is the prominent pollutant.
+2. Rolling averages: PM2.5, PM10, NO₂, SO₂ and NH₃ use a trailing 24-hour mean (minimum 16 valid hourly values); CO and O₃ use a trailing 8-hour mean (minimum 6 valid values).
+3. Overall CPCB AQI is published only when at least three pollutant sub-indices are valid and at least one is PM2.5 or PM10. Otherwise AQI is unavailable; the Worker does not silently calculate an overall index from insufficient pollutant coverage.
+4. When eligible, each pollutant gets a CPCB sub-index from the documented breakpoints (0–500); overall AQI = maximum sub-index; the pollutant with the maximum is the prominent pollutant.
 4. Categories: Good (0–50), Satisfactory (51–100), Moderate (101–200), Poor (201–300), Very Poor (301–400), Severe (401–500).
 
 This logic is covered by unit tests (`tests/node/worker.test.mjs`) and checked against live API responses in `scripts/check_api.mjs`.
@@ -53,6 +54,8 @@ This logic is covered by unit tests (`tests/node/worker.test.mjs`) and checked a
 Weather variables: temperature and apparent temperature (°C, display toggle °F), relative humidity (%), wind speed and gusts (km/h), wind direction (degrees), pressure MSL (hPa), cloud cover (%), precipitation (mm), rain probability (%), UV index (unitless), visibility (m in API, km in UI), sunrise/sunset (local time), elevation (m).
 
 ### Data-kind labels
+The major-city live endpoint now computes CPCB AQI from the preceding hourly CAMS series using the minimum-coverage rules above; it does not use instantaneous pollutant concentrations as a substitute for CPCB averaging. CAMS remains a gridded model estimate, not a CPCB station observation.
+
 Every UI card uses one of: `live` (API at request time), `live_model_forecast` (saved XGBoost models evaluated at request time on live inputs), `observed snapshot` (last CPCB state), `snapshot_model_forecast` (research batch export, not used by the live UI), `derived` / `full dataset` (aggregates, anomalies, metrics). Freshness is computed relative to the dataset clock (snapshot time) and shown with the time of update.
 
 ### History file contract (`public/data/history/<station_id>.json.gz`)
