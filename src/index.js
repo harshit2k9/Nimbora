@@ -201,7 +201,16 @@ async function fetchJson(url, { retries = 1, timeoutMs = 12000 } = {}) {
       try {
         const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "AtmoSyn/3.0 (Open-Meteo client)" } });
         if (!response.ok) {
-          if (response.status >= 500 && attempt < retries) { lastError = new Error(`Upstream error ${response.status}`); await wait(300 * (attempt + 1)); continue; }
+          const retryable = response.status === 429 || response.status >= 500;
+          if (retryable && attempt < retries) {
+            lastError = new Error(`Upstream error ${response.status}`);
+            const retryAfter = Number(response.headers.get("retry-after"));
+            const delay = Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(5000, retryAfter * 1000)
+              : 500 * (attempt + 1);
+            await wait(delay);
+            continue;
+          }
           const err = new Error(`Upstream error ${response.status}`);
           err.status = response.status;
           throw err;
@@ -210,8 +219,8 @@ async function fetchJson(url, { retries = 1, timeoutMs = 12000 } = {}) {
       } finally { clearTimeout(timer); }
     } catch (error) {
       lastError = error;
-      if (attempt >= retries || (error.status && error.status < 500)) break;
-      await wait(300 * (attempt + 1));
+      if (attempt >= retries || (error.status && error.status < 500 && error.status !== 429)) break;
+      await wait(500 * (attempt + 1));
     }
   }
   throw lastError;
@@ -651,11 +660,14 @@ export default {
             Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon))
           );
           const liveById = new Map();
-          const batchSize = 40;
+          const batchSize = 80;
           const now = currentIstHour();
           const batches = [];
           for (let i = 0; i < located.length; i += batchSize) batches.push(located.slice(i, i + batchSize));
-          await Promise.all(batches.map(async batch => {
+          // Keep upstream request concurrency at one. Bursting many multi-location
+          // requests at once can trigger Open-Meteo 429 responses on the free API.
+          for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+            const batch = batches[batchIndex];
             const airUrl = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
             airUrl.search = new URLSearchParams({
               latitude: batch.map(s => String(s.lat)).join(","),
@@ -663,7 +675,7 @@ export default {
               hourly: POLLUTANTS.map(p => p.api).join(","),
               past_days: "1", forecast_days: "1", timezone: "Asia/Kolkata",
             });
-            const payload = await fetchJson(airUrl);
+            const payload = await fetchJson(airUrl, { retries: 3, timeoutMs: 20000 });
             const responses = Array.isArray(payload) ? payload : [payload];
             batch.forEach((station, i) => {
               const series = buildCpcbSeries(responses[i]?.hourly);
@@ -679,7 +691,8 @@ export default {
                 data_kind: "live_modelled",
               });
             });
-          }));
+            if (batchIndex < batches.length - 1) await wait(500);
+          }
           const stations = directory.stations.map(station => ({
             ...station, latest: liveById.get(station.id) || null,
           }));
