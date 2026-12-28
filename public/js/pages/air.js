@@ -162,7 +162,7 @@ export async function render(root, ctx) {
       const sorted = [...cities].sort((a, b) => b.aqi - a.aqi);
       citiesEl.innerHTML = `
         <section class="section">
-          <div class="section-head"><h2>Air quality across major cities</h2><span class="subtitle">Live CPCB AQI from CAMS at ${cities.length} Indian cities · updated ${C.esc(C.fmtDateTime(cities[0].updated))} IST</span></div>
+          <div class="section-head"><h2>Air quality across major cities</h2><span class="subtitle">Live CAMS-derived CPCB-style AQI estimates at ${cities.length} Indian cities · updated ${C.esc(C.fmtDateTime(cities[0].updated))} IST</span></div>
           <div class="grid sidebar">
             <div class="card"><div class="map" id="cityMap" role="application" aria-label="Map of live AQI in major Indian cities"></div><div id="cityLegend"></div>
               <p class="small muted" style="margin:8px 0 0">Live modelled AQI for major cities. Click a city to use its coordinates and nearest monitoring station.</p></div>

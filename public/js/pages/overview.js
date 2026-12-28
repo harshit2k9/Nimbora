@@ -90,7 +90,7 @@ export async function render(root, ctx) {
 
         <section class="section">
           <div class="grid cols-6">
-            <article class="card kpi"><span class="k-label">Live CPCB AQI</span><span class="k-value" style="color:${color === "#FFD700" ? "#b45309" : color}">${air ? C.num(air.aqi, 0) : "–"}</span><span class="k-sub">${air ? C.esc(air.category) : "Unavailable"}</span></article>
+            <article class="card kpi"><span class="k-label">Live CAMS-derived AQI</span><span class="k-value" style="color:${color === "#FFD700" ? "#b45309" : color}">${air ? C.num(air.aqi, 0) : "–"}</span><span class="k-sub">${air ? C.esc(air.category) : "Unavailable"}</span></article>
             <article class="card kpi"><span class="k-label">PM2.5 (live)</span><span class="k-value">${C.num(airNow.pm25, 1)} <span class="small muted">µg/m³</span></span><span class="k-sub">CAMS at this location</span></article>
             <article class="card kpi"><span class="k-label">CPCB observed AQI (archive)</span><span class="k-value">${C.num(latest.aqi, 0)}</span><span class="k-sub">${C.esc(latest.category || "–")} · ${C.esc(C.fmtDateTime(latest.ts))} IST</span></article>
             <article class="card kpi"><span class="k-label">30-day mean AQI</span><span class="k-value">${C.num(latest.mean_aqi_30d, 0)}</span><span class="k-sub">Observed CPCB hours</span></article>

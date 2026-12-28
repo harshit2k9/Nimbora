@@ -660,7 +660,7 @@ export default {
             Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon))
           );
           const liveById = new Map();
-          const batchSize = 80;
+          const batchSize = 120;
           const now = currentIstHour();
           const batches = [];
           for (let i = 0; i < located.length; i += batchSize) batches.push(located.slice(i, i + batchSize));
