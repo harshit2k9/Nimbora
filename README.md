@@ -1,133 +1,129 @@
-# Nimbora
+# AtmoSyn
 
-**Nimbora** is an all-India air-quality intelligence platform: a live public air-quality app, a reproducible research pipeline, saved forecasting and anomaly-detection models, a research paper, and developer tools. The public app shows **live air quality and a 24-hour outlook** for the chosen city and monitoring area (Open-Meteo CAMS data, free, no API key). The research pipeline forecasts the CPCB National AQI (and PM2.5) at 1, 3, 6, 12 and 24 hours ahead for 350 well-covered monitoring stations across India, using only algorithms from the **Coursera Machine Learning Specialization**: Linear Regression, Random Forest and XGBoost for forecasting, and Gaussian (normal-distribution) anomaly detection for unusual readings.
+**AtmoSyn** is a unified weather and environmental intelligence platform for India. It combines two engines in one product:
 
-> Research and demonstration project by **Harshit Kumar**. Forecasts are statistical estimates from public data and must not be used as the only basis for health or policy decisions.
-
-## What is in this repository
-
-| Part | Where | What it does |
+| Engine | Role | Main inputs |
 |---|---|---|
-| Data pipeline | `src/nimbora/data/` | Downloads public CPCB-derived data, selects stations by a coverage rule, validates and builds an hourly IST panel |
-| Features | `src/nimbora/features/` | Builds 62 leakage-safe causal features per station-hour |
-| Models | `src/nimbora/models/` | Linear Regression, Random Forest and XGBoost (one model per horizon), simple baselines, a 90% error range, and Gaussian anomaly detection - all from the Coursera ML Specialization |
-| Feature importance | `src/nimbora/models/importance.py` | Built-in XGBoost gain importance for the +6 h and +24 h models |
-| App | `app/` | Public Streamlit app with a top bar linking every feature: live air quality, 24-hour outlook, planner, forecasts, stations, spikes, history, performance and about |
-| Notebook | `notebooks/Nimbora_Complete_Analysis.ipynb` | End-to-end walkthrough: data → models → evaluation → figures |
-| Research paper | `paper/` | IEEE-style LaTeX source, PDF and Markdown version |
-| Reports | `reports/` | Metrics tables (CSV/JSON), data-quality report, model card, figures |
-| Docs | `docs/` | Methodology, data dictionary, architecture, limitations, project report, viva questions |
+| **Weatheroni** | Weather intelligence | Open-Meteo live weather, geocoding and forecasts |
+| **Nimbora** | Air-quality and environmental intelligence | Live CAMS air quality via Open-Meteo, CPCB research data, saved XGBoost models, Gaussian anomaly detection |
 
-## Dataset snapshot
+AtmoSyn runs as a **Cloudflare Worker with a static single-page application** (`src/index.js` + `public/`). Every visitor gets live weather and live air-quality data from API calls at request time. Research forecasts come from the **existing saved Nimbora models** (batch inference at build time), not from placeholder formulas.
 
-- **Source:** Vonter/india-cpcb-aqi mirror of CPCB 15-minute station measurements and official hourly AQI (ODbL 1.0); station coordinates from the xKDR Forum India Air Quality Database (CC-BY 4.0).
-- **Period:** 1 January 2023 – 30 November 2026 (IST), 34,320 hourly slots per station.
-- **Stations:** 350 stations in 25 states/UTs and 180 cities, selected by requiring ≥50% hourly AQI coverage in each year 2023–2026 and ≥60% overall. 335 have coordinates and appear on maps.
-- **Target:** official CPCB hourly AQI as published (never recomputed); secondary target observed PM2.5 in µg/m³.
-- **Live public data needs no API key.** The public pages call the free Open-Meteo air-quality API (CAMS modelled pollutant concentrations at station coordinates) and convert them to CPCB AQI. If the internet is unavailable, the app shows the latest saved CPCB snapshot (30 November 2026, 23:00 IST). The research pages always use the saved snapshot.
+> Independent research and demonstration project by **Harshit Kumar**. Live values are modelled estimates, not official CPCB monitor readings. Forecasts are statistical estimates and must not be the only basis for health or policy decisions.
 
-Raw downloads are not committed. `python -m nimbora.cli acquire` fetches them again; URLs, sizes, access date and SHA-256 checksums are recorded in `data/raw/source_metadata.json`.
+## What AtmoSyn includes
 
-## Modelling summary
+Eight connected pages share one location and one design system:
 
-- **Splits:** chronological — train 2023–2024, validation 2025, test 2026-01-01 to 2026-11-30 — with an *h*-hour embargo so no target crosses a split boundary. Test uses every hour with an observed target.
-- **Geographic holdouts:** 70 unseen stations and 36 stations in 20 unseen cities (seed 42), tested on 2026.
-- **Horizons:** 1, 3, 6, 12 and 24 hours; one direct XGBoost model per horizon (Coursera ML Specialization, Course 2).
-- **Baselines:** persistence, seasonal naive (24 h) and station × month × hour climatology (benchmarks, not ML models), plus Linear Regression (Course 1) and Random Forest (Course 2).
-- **Error range:** 90% range = prediction ± the 90th percentile of absolute errors on the 2025 validation year. Evaluated by coverage, width and Winkler score.
-- **Anomaly detection:** Gaussian (normal-distribution) anomaly detection (Course 3) on 11 causal features (per-station normalisation), fitted on 2023–2024, thresholds calibrated on 2025 held-out scores, with sustained-episode logic (≥6 consecutive hours at AQI ≥ 201) and a heuristic reference evaluation.
-- **Feature importance:** built-in XGBoost gain importance. No external explanation library is used by the app.
+1. **Overview** — live weather, live CAMS AQI, PM2.5, live 24 h air outlook, XGBoost forecast summary, national station map, environmental trend, top anomalies.
+2. **Weather Intelligence (Weatheroni)** — current conditions (feels like, humidity, wind, gusts, pressure, clouds, precipitation, UV, visibility), sun and UV, 24 h hourly strip and charts, 7-day outlook.
+3. **Air Quality Intelligence (Nimbora)** — live CPCB AQI from CAMS pollutants, 24 h live outlook, Plan My Day, major-city live map, and a Station Explorer with search, trend, map, comparison and nearest-station finder for 350 stations.
+4. **Environmental Analytics** — weather vs AQI associations, temperature vs PM2.5, wind vs pollution, humidity vs pollutant scatter plots, and live outlook in one place. Associations only, no causal claims.
+5. **Forecasting** — live 24 h CAMS forecast, saved-model AQI and PM2.5 forecasts at 1, 3, 6, 12 and 24 h with 90% ranges, feature reliance, and the Safer-Time Planner.
+6. **Anomaly Detection** — Gaussian anomaly scores against each station's 2023–2024 baseline, map, timeline, filters, event inspection, sustained episodes and anomaly counts.
+7. **Explainable AI** — real built-in XGBoost gain importance by target and horizon, model metrics by horizon, geographic holdouts, ablation, robustness and station forecast.
+8. **Historical Data** — daily 2023–2026 trends, pollutant distribution and correlation matrix, hour-of-day and day-of-week patterns, high-pollution heatmap, station map, tables and CSV downloads.
 
-All numbers are in `reports/metrics/` and in the paper (`paper/Nimbora_Research_Paper.pdf`). Headline test results are summarised in `reports/model_card.md`.
+A location bar (city search, nearest station, station select, browser geolocation, °C/°F, light/dark theme) is available on every page.
 
-## Quick start
+## Data honesty and freshness
 
-```bash
-python -m venv .venv
-. .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-pip install -e .
-```
+Every card and table marks its data kind:
 
-Run the dashboard:
+- **Live** — fetched from Open-Meteo at request time (weather, CAMS air quality, geocoding).
+- **Snapshot (observed)** — last saved CPCB state, 30 November 2026, 23:00 IST.
+- **Model forecast** — output of saved Nimbora XGBoost models from the snapshot feature row.
+- **Derived / full dataset** — aggregates, baselines, anomaly tables and evaluation metrics built by the Python pipeline.
 
-```bash
-streamlit run app/streamlit_app.py
-```
-
-Recommended window size is a desktop browser (the map and charts use full width). The app reads `data/processed/app_*.parquet`, `models/` and `reports/metrics/`; it never trains models.
-
-## Free deployment (slim app bundle)
-
-The folder `deploy/` is a self-contained bundle for free hosting: public app code (incl. live data), runtime `nimbora` package, saved XGBoost point models, compact app tables, last-9-day feature rows (no 1.2 GB `features.parquet` needed), yearly slim history files and `.streamlit/config.toml`. It has 84 files and is about 258 MB; the largest file is 43.4 MB.
-
-- **Streamlit Community Cloud (free):** on `harshit2k9/Nimbora`, branch `main`, main file `deploy/app/streamlit_app.py` (Python 3.12). Merge the update into `main` and Streamlit Cloud rebuilds the live app automatically; no secrets are needed.
-- **Freebuff Sites** cannot run this bundle: it hosts static files and JavaScript/WASM only, not a Python server.
-- **Hugging Face Spaces** is not free for Streamlit now: new Streamlit Spaces run as Docker Spaces and need a paid PRO plan.
-
-Full steps, bundle contents and the rebuild command (`python scripts/build_app_bundle.py`) are in [docs/deployment.md](docs/deployment.md).
-
-## Reproducing the pipeline
-
-```bash
-python -m nimbora.cli all          # acquire → validate → panel → features → train → anomaly → importance
-python -m nimbora.app_assets       # build the app's latest-state, anomaly-event and high-pollution tables
-python -m pytest -q                # unit tests (validation, features, leakage, prediction, anomaly)
-python scripts/build_notebook.py   # regenerate the notebook (then execute with Jupyter)
-python scripts/make_paper_figures.py && python scripts/build_paper.py
-python scripts/build_app_bundle.py # rebuild the slim deploy/ bundle for free hosting
-```
-
-Individual stages: `acquire`, `validate`, `panel`, `features`, `train`, `anomaly`, `importance`. For `train`, `--stages temporal,geographic,ablation,pm25,robustness` selects subsets and `--force` retrains.
-
-Requirements: Python 3.12, about 6 GB of free disk space for intermediate data, and a machine with 8 GB+ RAM for feature building and training. Training all models takes about one hour on a 2-core machine; every stage writes intermediate artefacts so it can be resumed.
+If a live API is unavailable, AtmoSyn shows an error and **never** replaces it with guessed numbers.
 
 ## Repository layout
 
 ```
-app/                 Streamlit app (entry point + pages/ + components/)
-config/              config.yaml (all settings) and AQI standard notes
-data/                raw / interim / processed / eval artefacts (gitignored)
-docs/                methodology, data dictionary, architecture, limitations, deployment, project report, viva questions
-deploy/              slim self-contained app bundle for free hosting (built by scripts/build_app_bundle.py)
-models/              saved XGBoost, RF, LR and Gaussian anomaly artefacts + metadata
-notebooks/           end-to-end analysis notebook
-paper/               LaTeX source, PDF and Markdown version of the research paper
-reports/             metrics (CSV/JSON), data quality, figures, model card
-scripts/             notebook/paper/figure builders
-src/nimbora/         installable Python package (pipeline code)
-tests/               pytest unit tests
+src/index.js             Cloudflare Worker API (Weatheroni + Nimbora data + static asset server)
+public/                  AtmoSyn SPA (HTML, CSS, JS pages, vendored Chart.js and Leaflet)
+public/data/             Generated web data snapshot (18 MB) used by the Worker API
+scripts/export_atmosyn_data.py   Batch inference and web data export
+scripts/check_api.mjs    30 API integration checks
+tests/node/              Worker unit tests
+tests/                   Python pipeline tests
+src/nimbora/             Python research package (data, features, models, app assets)
+app/, deploy/            Original Nimbora Streamlit app and its free-hosting bundle (kept working)
+models/, data/, reports/ Saved model artefacts, processed data and evaluation reports (gitignored)
+docs/                    Project, architecture, API, data, ML, deployment and testing docs
+.github/workflows/       CI and Cloudflare deployment workflow
+wrangler.jsonc           Cloudflare Worker and assets configuration
 ```
 
-## Public app (made for everyone)
+## Local development
 
-The public home page has no sidebar clutter. A visitor picks a city and monitoring area, then sees:
+Requirements: Node.js 20+ (CI uses 24), npm, Python 3.11+ for the research pipeline.
 
-1. **Right now** — live AQI, CPCB category, health advice, pollutant levels and the time of the update.
-2. **Next 24 hours** — live hourly AQI chart, average, expected peak, trend and the cleanest 2-hour window.
-3. **Across major cities** — live AQI map and the most polluted and cleanest cities right now.
-4. **Plan my day** — pick an activity duration and see the cleanest hours in the next 24 hours.
+```bash
+npm ci
+npm run dev            # Wrangler dev server with the Worker and public/ assets
+npm test               # Worker unit tests
+node scripts/check_api.mjs   # API checks (start npm run dev first, set ATMOSYN_URL if needed)
+```
 
-A **top bar** on every page gives all users direct access to every feature: Home, Plan my day,
-Forecast, Stations, Spikes, History, Planner, Performance and About. The selected city and
-monitoring area stay active when you move between pages from the top bar, and **Use my location**
-on every page with a station selector asks the browser for location access and selects the nearest
-monitoring centre. The research pages use the saved CPCB dataset snapshot.
+Python tests:
 
-Every displayed number carries a unit, a timestamp, the station, and a label that distinguishes live modelled values, observed values and predictions.
+```bash
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+PYTHONPATH=src pytest -q
+```
+
+Regenerate `public/data/` after the Python pipeline or model artefacts change:
+
+```bash
+python scripts/export_atmosyn_data.py
+```
+
+This runs the saved XGBoost models, writes the web data files and validates exported forecasts against the original Nimbora implementation (`reports/atmosyn_model_validation.json`, max difference < 0.005 AQI/PM2.5).
+
+## Deployment
+
+The Worker name is `atmosyn` (`wrangler.jsonc`). GitHub Actions (`.github/workflows/atmosyn.yml`) runs:
+
+1. Worker unit tests and API integration checks (Node 24).
+2. Python pipeline tests.
+3. On pushes to `main`: deploy with `cloudflare/wrangler-action@v3`, then verify `/api/health`, the home page and the API checks against the deployment URL.
+
+Add these **GitHub Actions secrets** in the repository: **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret | Value |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API token with **Edit Cloudflare Workers** permission (Workers Scripts: Edit, Workers KV/Assets as prompted, Account Settings: Read) |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID from the Workers dashboard |
+
+No secret goes in a file or in chat. `npm run deploy` also works locally after `npx wrangler login`. Deployment and production verification depend on these owner-side secrets; see [docs/atmosyn_deployment.md](docs/atmosyn_deployment.md).
+
+The original Streamlit Nimbora app in `app/` and `deploy/` is kept unchanged and remains deployable on Streamlit Community Cloud (`deploy/app/streamlit_app.py`, branch `main`). See [docs/deployment.md](docs/deployment.md).
 
 ## Documentation
 
-- [Methodology](docs/methodology.md)
-- [Data dictionary](docs/data_dictionary.md)
-- [Architecture](docs/architecture.md)
-- [Limitations](docs/limitations.md)
-- [Model card](reports/model_card.md)
-- [Project report](docs/project_report.md)
-- [Viva questions](docs/viva_questions.md)
-- [Data notes](data/README.md)
-- [Research paper (PDF)](paper/Nimbora_Research_Paper.pdf)
+- [AtmoSyn product and architecture](docs/atmosyn_architecture.md)
+- [Feature parity matrix](docs/atmosyn_feature_parity.md)
+- [API reference](docs/atmosyn_api.md)
+- [Data sources and contracts](docs/atmosyn_data_sources.md)
+- [ML models and evaluation](docs/atmosyn_ml_models.md)
+- [Deployment and environment variables](docs/atmosyn_deployment.md)
+- [Testing](docs/atmosyn_testing.md)
+- Existing Nimbora research docs: [methodology](docs/methodology.md), [data dictionary](docs/data_dictionary.md), [limitations](docs/limitations.md), [model card](reports/model_card.md)
 
-## Licence
+## Known limitations
 
-Code and documentation: MIT (see `LICENSE`). Source data remain under their original licences: CPCB-derived data via Vonter/india-cpcb-aqi under ODbL 1.0, and station coordinates from xKDR Forum under CC-BY 4.0. Attribution is given in `docs/data_dictionary.md` and in the app's About page.
+- **Model forecasts are a snapshot**: they start from the latest observed CPCB feature row (30 Nov 2026, 23:00 IST). Live weather and CAMS air quality are live at request time.
+- **No SHAP implementation exists in the original Nimbora code.** AtmoSyn preserves the real explanation method: built-in XGBoost gain importance. No SHAP values are generated or shown as SHAP.
+- **History scope**: the web data keeps full 2023–2026 daily history per station and 14 days of hourly detail; full-period hourly patterns, distributions, correlations and baselines are precomputed.
+- **Station coverage**: 350 CPCB stations, 335 with coordinates. Live weather/air at a station without coordinates shows a clear error instead of invented values.
+- **Station-level data** does not describe street-level exposure. CAMS live values are modelled estimates, not official CPCB readings.
+- **Original Nimbora Streamlit features** that need the Python runtime (some research tables) are represented in the SPA from exported data; the Streamlit app itself is preserved for full research workflows.
+
+## Credits and licences
+
+- Weather and live air quality: [Open-Meteo](https://open-meteo.com/) (free API, no key).
+- Research data: CPCB via Vonter/india-cpcb-aqi mirror (ODbL 1.0); station coordinates from xKDR Forum India Air Quality Database (CC-BY 4.0).
+- Chart.js and Leaflet are vendored under their original licences (MIT / BSD-2-Clause); map tiles © OpenStreetMap contributors.

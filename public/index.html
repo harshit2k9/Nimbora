@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="description" content="AtmoSyn - unified weather intelligence and air-quality intelligence for India. Live Open-Meteo weather and CAMS air quality, Nimbora XGBoost forecasts, anomaly detection and historical analytics.">
+  <title>AtmoSyn — Weather &amp; Environmental Intelligence</title>
+  <link rel="stylesheet" href="/vendor/leaflet.css">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script src="/vendor/chart.umd.min.js" defer></script>
+  <script src="/vendor/leaflet.js" defer></script>
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#view">Skip to content</a>
+  <header class="topbar">
+    <a class="brand" href="#/overview" aria-label="AtmoSyn home">
+      <span class="brand-mark" aria-hidden="true">◉</span>
+      <span class="brand-text">Atmo<span>Syn</span></span>
+    </a>
+    <nav class="main-nav" id="mainNav" aria-label="Main navigation">
+      <a href="#/overview" data-route="overview">Overview</a>
+      <a href="#/weather" data-route="weather">Weather</a>
+      <a href="#/air" data-route="air">Air Quality</a>
+      <a href="#/analytics" data-route="analytics">Analytics</a>
+      <a href="#/forecast" data-route="forecast">Forecasting</a>
+      <a href="#/anomalies" data-route="anomalies">Anomalies</a>
+      <a href="#/explain" data-route="explain">Explainable AI</a>
+      <a href="#/history" data-route="history">History</a>
+    </nav>
+    <div class="top-actions">
+      <button id="unitToggle" class="pill-btn" type="button" aria-label="Toggle temperature unit" title="Toggle temperature unit">°C / °F</button>
+      <button id="themeToggle" class="pill-btn" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">☾</button>
+    </div>
+  </header>
+
+  <div class="location-bar" role="region" aria-label="Selected location">
+    <div class="loc-current" id="locCurrent" title="Current location">
+      <span class="loc-dot" aria-hidden="true"></span><span id="locLabel">Loading…</span>
+    </div>
+    <div class="loc-search">
+      <input id="placeSearch" type="search" placeholder="Search any city, state or country…" autocomplete="off" maxlength="80" aria-label="Search a city" aria-autocomplete="list" aria-controls="placeSuggestions" aria-expanded="false">
+      <div id="placeSuggestions" class="suggestions" role="listbox" hidden></div>
+    </div>
+    <select id="stationSelect" aria-label="Select monitoring station" title="Select monitoring station"></select>
+    <button id="geoBtn" class="pill-btn" type="button">◎ Use my location</button>
+    <button id="resetPlaceBtn" class="pill-btn ghost" type="button" hidden>Use station</button>
+    <span id="dataBadge" class="badge muted" title="Data freshness">…</span>
+  </div>
+
+  <main id="view" tabindex="-1">
+    <div class="loading-state"><div class="spinner" aria-hidden="true"></div><p>Loading AtmoSyn…</p></div>
+  </main>
+
+  <footer class="site-footer">
+    <div><strong>AtmoSyn</strong> · Weatheroni weather engine + Nimbora air-quality engine · Harshit Kumar</div>
+    <div class="foot-links">
+      <span>Live: <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (weather, CAMS air quality)</span>
+      <span>Research data: CPCB via Vonter/india-cpcb-aqi (ODbL 1.0) · station coordinates xKDR Forum (CC-BY 4.0)</span>
+      <span>Live values are modelled estimates, not official CPCB monitor readings. Not medical advice.</span>
+    </div>
+  </footer>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

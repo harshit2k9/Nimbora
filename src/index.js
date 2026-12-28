@@ -1,0 +1,596 @@
+/**
+ * AtmoSyn Cloudflare Worker API.
+ *
+ * Engines:
+ *  - Weatheroni: live weather, hourly forecast, 7-day outlook and geocoding via Open-Meteo.
+ *  - Nimbora: live CPCB AQI from Open-Meteo CAMS pollutants, saved-model XGBoost forecasts,
+ *    anomaly events, historical data and evaluation metrics (batch-computed by the Python pipeline).
+ *
+ * Data contracts and provenance are documented in docs/atmosyn_architecture.md.
+ */
+
+// ---------------------------------------------------------------------------
+// CPCB National AQI (India, 0-500) - ported from src/nimbora/utils/aqi.py
+// ---------------------------------------------------------------------------
+export const AQI_BREAKPOINTS = [0, 51, 101, 201, 301, 401, 501];
+export const AQI_CATEGORIES = ["Good", "Satisfactory", "Moderate", "Poor", "Very Poor", "Severe"];
+export const AQI_COLORS = {
+  Good: "#2E8B57", Satisfactory: "#9ACD32", Moderate: "#FFD700",
+  Poor: "#FF8C00", "Very Poor": "#DC143C", Severe: "#8B0000", Unavailable: "#64748b",
+};
+export const AQI_ADVICE = {
+  Good: "Minimal impact. Normal outdoor activity is fine.",
+  Satisfactory: "Minor breathing discomfort for sensitive people.",
+  Moderate: "Breathing discomfort for people with lung or heart conditions.",
+  Poor: "Breathing discomfort on prolonged exposure for most people.",
+  "Very Poor": "Respiratory illness on prolonged exposure. Reduce outdoor exertion.",
+  Severe: "Respiratory effects even on short exposure. Avoid outdoor exertion.",
+};
+
+const SUB_INDEX = {
+  pm25: { conc: [0, 30, 60, 90, 120, 250, 350, 430, 500, 600], aqi: [0, 50, 100, 200, 300, 400, 500] },
+  pm10: { conc: [0, 50, 100, 250, 350, 430, 500, 600, 700, 800], aqi: [0, 50, 100, 200, 300, 400, 500] },
+  no2: { conc: [0, 40, 80, 180, 280, 400, 800, 1000, 1500, 2000], aqi: [0, 50, 100, 200, 300, 400, 500] },
+  so2: { conc: [0, 40, 80, 380, 800, 1600, 2400, 2800, 3200, 4000], aqi: [0, 50, 100, 200, 300, 400, 500] },
+  co: { conc: [0, 1, 2, 10, 17, 34, 50, 60, 80, 100], aqi: [0, 50, 100, 200, 300, 400, 500] },
+  o3: { conc: [0, 50, 100, 168, 208, 748, 1000, 1200, 1500, 2000], aqi: [0, 50, 100, 200, 300, 400, 500] },
+  nh3: { conc: [0, 200, 400, 800, 1200, 1800, 2400, 2800, 3200, 4000], aqi: [0, 50, 100, 200, 300, 400, 500] },
+};
+export const POLLUTANTS = [
+  { key: "pm25", api: "pm2_5", label: "PM2.5", unit: "µg/m³" },
+  { key: "pm10", api: "pm10", label: "PM10", unit: "µg/m³" },
+  { key: "no2", api: "nitrogen_dioxide", label: "NO₂", unit: "µg/m³" },
+  { key: "so2", api: "sulphur_dioxide", label: "SO₂", unit: "µg/m³" },
+  { key: "co", api: "carbon_monoxide", label: "CO", unit: "mg/m³" },
+  { key: "o3", api: "ozone", label: "O₃", unit: "µg/m³" },
+  { key: "nh3", api: "ammonia", label: "NH₃", unit: "µg/m³" },
+];
+export const POLLUTANT_LABELS = { pm25: "PM2.5", pm10: "PM10", no2: "NO₂", so2: "SO₂", co: "CO", o3: "O₃", nh3: "NH₃" };
+
+export function aqiCategory(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "Unavailable";
+  const v = Number(value);
+  if (v < 0) return "Unavailable";
+  for (let i = 0; i < AQI_CATEGORIES.length; i++) {
+    if (v < AQI_BREAKPOINTS[i + 1]) return AQI_CATEGORIES[i];
+  }
+  return "Severe";
+}
+
+export function subIndex(pollutant, concentration) {
+  const key = String(pollutant).toLowerCase();
+  const bp = SUB_INDEX[key];
+  if (!bp) throw new Error(`Unknown pollutant: ${pollutant}`);
+  if (concentration === null || concentration === undefined) return null;
+  let c = Number(concentration);
+  if (!Number.isFinite(c) || c < 0) return null;
+  c = Math.min(c, bp.conc[bp.conc.length - 1]);
+  for (let i = 0; i < bp.aqi.length - 1; i++) {
+    const cLo = bp.conc[i], cHi = bp.conc[i + 1];
+    if (c >= cLo && c <= cHi) {
+      return Math.round(((bp.aqi[i + 1] - bp.aqi[i]) / (cHi - cLo) * (c - cLo) + bp.aqi[i]) * 10) / 10;
+    }
+  }
+  return 500;
+}
+
+export function computeAqi(concentrations) {
+  const scores = {};
+  for (const [p, c] of Object.entries(concentrations || {})) {
+    const s = subIndex(p, c);
+    if (s !== null && s !== undefined) scores[p] = s;
+  }
+  const keys = Object.keys(scores);
+  if (!keys.length) return { aqi: null, prominent: null };
+  let prominent = keys[0];
+  for (const k of keys) if (scores[k] > scores[prominent]) prominent = k;
+  return { aqi: scores[prominent], prominent };
+}
+
+/** Trailing rolling mean with a minimum number of valid values (pandas rolling semantics). */
+export function rollingMean(values, window, minPeriods) {
+  const out = new Array(values.length).fill(null);
+  for (let i = 0; i < values.length; i++) {
+    let sum = 0, n = 0;
+    for (let j = Math.max(0, i - window + 1); j <= i; j++) {
+      const v = values[j];
+      if (v !== null && v !== undefined && Number.isFinite(v)) { sum += v; n += 1; }
+    }
+    out[i] = n >= minPeriods ? sum / n : null;
+  }
+  return out;
+}
+
+/** Convert an Open-Meteo air-quality hourly response into CPCB AQI rows. */
+export function buildCpcbSeries(hourly) {
+  if (!hourly || !Array.isArray(hourly.time) || !hourly.time.length) return [];
+  const n = hourly.time.length;
+  const raw = {};
+  for (const p of POLLUTANTS) {
+    const arr = Array.isArray(hourly[p.api]) ? hourly[p.api] : [];
+    raw[p.key] = Array.from({ length: n }, (_, i) => {
+      const v = arr[i];
+      if (v === null || v === undefined) return null;
+      const num = Number(v);
+      if (!Number.isFinite(num)) return null;
+      return p.key === "co" ? num / 1000 : num;
+    });
+  }
+  const averaged = {};
+  for (const key of ["pm25", "pm10", "no2", "so2", "nh3"]) averaged[key] = rollingMean(raw[key], 24, 6);
+  for (const key of ["co", "o3"]) averaged[key] = rollingMean(raw[key], 8, 3);
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    const conc = {};
+    for (const key of Object.keys(averaged)) conc[key] = averaged[key][i];
+    const { aqi, prominent } = computeAqi(conc);
+    rows.push({
+      time: hourly.time[i], aqi, prominent,
+      category: aqi === null ? "Unavailable" : aqiCategory(aqi),
+      raw: Object.fromEntries(Object.keys(raw).map(k => [k, raw[k][i]])),
+    });
+  }
+  return rows;
+}
+
+/** Live air-quality summary (current, last 24 h history, next 24 h forecast) from raw API data. */
+export function summarizeLiveAir(raw) {
+  const data = Array.isArray(raw) ? raw[0] : raw;
+  if (!data) return null;
+  const series = buildCpcbSeries(data.hourly);
+  if (!series.length) return null;
+  const valid = series.filter(r => r.aqi !== null && Number.isFinite(r.aqi));
+  if (!valid.length) return null;
+  const curTime = (data.current && data.current.time) || series[series.length - 1].time;
+  let nowRow = null;
+  for (const r of valid) if (r.time <= curTime) nowRow = r;
+  if (!nowRow) nowRow = valid[0];
+  const history = valid.filter(r => r.time <= nowRow.time).slice(-25).map(r => ({ time: r.time, aqi: r.aqi }));
+  const forecast = valid.filter(r => r.time > nowRow.time).slice(0, 24).map(r => ({
+    time: r.time, aqi: r.aqi, category: r.category, prominent: r.prominent,
+  }));
+  const cur = data.current || {};
+  const now = {};
+  for (const p of POLLUTANTS) {
+    const v = cur[p.api];
+    if (v !== null && v !== undefined && Number.isFinite(Number(v))) {
+      // Current CO arrives in ug/m3; CPCB and the AtmoSyn UI use mg/m3.
+      now[p.key] = p.key === "co" ? Number(v) / 1000 : Number(v);
+    } else {
+      const fallback = series.find(r => r.time === nowRow.time)?.raw?.[p.key];
+      now[p.key] = fallback === null || fallback === undefined ? null : Number(fallback);
+    }
+  }
+  return {
+    updated: nowRow.time,
+    aqi: nowRow.aqi,
+    category: nowRow.category,
+    prominent: nowRow.prominent,
+    now,
+    history,
+    forecast,
+    source: "CAMS atmospheric model via Open-Meteo, converted to CPCB AQI",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// HTTP helpers and validation
+// ---------------------------------------------------------------------------
+const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
+  status,
+  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers },
+}); // eslint-disable-line
+
+const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function fetchJson(url, { retries = 1, timeoutMs = 12000 } = {}) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "AtmoSyn/3.0 (Open-Meteo client)" } });
+        if (!response.ok) {
+          if (response.status >= 500 && attempt < retries) { lastError = new Error(`Upstream error ${response.status}`); await wait(300 * (attempt + 1)); continue; }
+          const err = new Error(`Upstream error ${response.status}`);
+          err.status = response.status;
+          throw err;
+        }
+        return await response.json();
+      } finally { clearTimeout(timer); }
+    } catch (error) {
+      lastError = error;
+      if (attempt >= retries || (error.status && error.status < 500)) break;
+      await wait(300 * (attempt + 1));
+    }
+  }
+  throw lastError;
+}
+
+export const MAJOR_CITIES = [
+  ["Delhi", 28.6139, 77.209], ["Mumbai", 19.076, 72.8777], ["Kolkata", 22.5726, 88.3639],
+  ["Chennai", 13.0827, 80.2707], ["Bengaluru", 12.9716, 77.5946], ["Hyderabad", 17.385, 78.4867],
+  ["Ahmedabad", 23.0225, 72.5714], ["Pune", 18.5204, 73.8567], ["Jaipur", 26.9124, 75.7873],
+  ["Lucknow", 26.8467, 80.9462], ["Kanpur", 26.4499, 80.3319], ["Patna", 25.5941, 85.1376],
+  ["Varanasi", 25.3176, 82.9739], ["Agra", 27.1767, 78.0081], ["Gurugram", 28.4595, 77.0266],
+  ["Noida", 28.5355, 77.391], ["Chandigarh", 30.7333, 76.7794], ["Bhopal", 23.2599, 77.4126],
+  ["Indore", 22.7196, 75.8577], ["Nagpur", 21.1458, 79.0882], ["Surat", 21.1702, 72.8311],
+  ["Kochi", 9.9312, 76.2673], ["Visakhapatnam", 17.6868, 83.2185], ["Bhubaneswar", 20.2961, 85.8245],
+  ["Guwahati", 26.1445, 91.7362], ["Dehradun", 30.3165, 78.0322], ["Ranchi", 23.3441, 85.3096],
+  ["Raipur", 21.2514, 81.6296], ["Amritsar", 31.634, 74.8723], ["Ludhiana", 30.901, 75.8573],
+];
+
+export function isValidCity(city) {
+  return typeof city === "string" && city.trim().length > 0 && city.trim().length <= 80 && /^[\p{L}\p{M}\d .,'-]+$/u.test(city.trim());
+}
+export function isValidCoords(lat, lon) {
+  return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+}
+export function isValidStationId(id) {
+  return typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id);
+}
+
+/** Simple best-effort per-isolate rate limiter (120 requests / minute / client IP). */
+const rateBuckets = new Map();
+export function checkRateLimit(key, limit = 120, windowMs = 60000) {
+  const now = Date.now();
+  let bucket = rateBuckets.get(key);
+  if (!bucket || now - bucket.start > windowMs) { bucket = { start: now, count: 0 }; rateBuckets.set(key, bucket); }
+  bucket.count += 1;
+  if (rateBuckets.size > 5000) {
+    for (const [k, b] of rateBuckets) if (now - b.start > windowMs) rateBuckets.delete(k);
+  }
+  return { allowed: bucket.count <= limit, remaining: Math.max(0, limit - bucket.count), reset: Math.ceil((bucket.start + windowMs - now) / 1000) };
+}
+
+// ---------------------------------------------------------------------------
+// Weather (Weatheroni engine)
+// ---------------------------------------------------------------------------
+export function weatherCode(code) {
+  if (code === 0) return "Clear sky";
+  if ([1, 2].includes(code)) return "Partly cloudy";
+  if (code === 3) return "Overcast";
+  if ([45, 48].includes(code)) return "Fog";
+  if ([51, 53, 55, 56, 57].includes(code)) return "Drizzle";
+  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return "Rain";
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return "Snow";
+  if ([95, 96, 99].includes(code)) return "Thunderstorm";
+  return "Weather conditions";
+}
+
+export function haversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+  const dphi = p2 - p1;
+  const dl = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dphi / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(Math.min(1, Math.max(0, a))));
+}
+
+async function getPlaceFromCoordinates(latitude, longitude) {
+  try {
+    const url = new URL("https://api.bigdatacloud.net/data/reverse-geocode-client");
+    url.search = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude), localityLanguage: "en" });
+    const data = await fetchJson(url, { retries: 0, timeoutMs: 6000 });
+    return {
+      name: data.city || data.locality || data.principalSubdivision || "Your location",
+      admin1: data.principalSubdivision || "",
+      country: data.countryName || "",
+      country_code: data.countryCode || "",
+      latitude, longitude,
+    };
+  } catch {
+    return { name: "Your location", admin1: "", country: "", country_code: "", latitude, longitude };
+  }
+}
+
+async function getWeather({ city, latitude, longitude }) {
+  let place;
+  if (latitude !== null && longitude !== null) {
+    place = await getPlaceFromCoordinates(latitude, longitude);
+  } else {
+    const geoUrl = new URL("https://geocoding-api.open-meteo.com/v1/search");
+    geoUrl.search = new URLSearchParams({ name: city, count: "1", language: "en", format: "json" });
+    let geo;
+    try { geo = await fetchJson(geoUrl); } catch { throw new Error("Location search is temporarily unavailable."); }
+    place = geo.results?.[0];
+    if (!place) return null;
+  }
+  const forecastUrl = new URL("https://api.open-meteo.com/v1/forecast");
+  forecastUrl.search = new URLSearchParams({
+    latitude: String(place.latitude), longitude: String(place.longitude),
+    current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,uv_index",
+    hourly: "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_direction_10m,uv_index,is_day",
+    daily: "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max,precipitation_sum,wind_speed_10m_max",
+    timezone: "auto", forecast_days: "7",
+  });
+  let data;
+  try { data = await fetchJson(forecastUrl); } catch { throw new Error("Weather provider is temporarily unavailable."); }
+  let air = null, airError = null;
+  try {
+    const airUrl = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
+    airUrl.search = new URLSearchParams({
+      latitude: String(place.latitude), longitude: String(place.longitude),
+      current: POLLUTANTS.map(p => p.api).join(",") + ",us_aqi,european_aqi",
+      hourly: POLLUTANTS.map(p => p.api).join(","),
+      past_days: "1", forecast_days: "2", timezone: "Asia/Kolkata",
+    });
+    const rawAir = await fetchJson(airUrl);
+    air = summarizeLiveAir(rawAir);
+    if (air && rawAir.current) {
+      air.us_aqi = rawAir.current.us_aqi ?? null;
+      air.european_aqi = rawAir.current.european_aqi ?? null;
+    }
+    if (!air) airError = "Air-quality data is not available for this location.";
+  } catch { airError = "Air-quality provider is temporarily unavailable."; }
+  return {
+    location: {
+      name: place.name, admin1: place.admin1 || "", country: place.country || "",
+      country_code: place.country_code || "", latitude: place.latitude, longitude: place.longitude,
+      timezone: data.timezone, elevation: data.elevation ?? null,
+    },
+    current: { ...data.current, description: weatherCode(data.current.weather_code) },
+    hourly: data.hourly, daily: data.daily,
+    airQuality: air, airQualityError: airError,
+    units: { temperature: "°C", wind: "km/h", pressure: "hPa", precipitation: "mm", visibility: "m", aqi: "CPCB National AQI" },
+    source: "Open-Meteo (forecast, geocoding, CAMS air quality)",
+    fetched_at: new Date().toISOString(),
+    data_kind: "live",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Static data helpers (stations, forecasts, gzip assets)
+// ---------------------------------------------------------------------------
+const assetCache = new Map();
+async function loadAssetJson(env, path) {
+  if (assetCache.has(path)) return assetCache.get(path);
+  const url = new URL(path, "https://assets.local");
+  const response = await env.ASSETS.fetch(new Request(url));
+  if (!response.ok) throw new Error(`Asset not found: ${path}`);
+  const data = await response.json();
+  assetCache.set(path, data);
+  return data;
+}
+
+export function nearestStations(stations, lat, lon, k = 5) {
+  return stations
+    .filter(s => s.lat !== null && s.lon !== null)
+    .map(s => ({ ...s, distance_km: Math.round(haversineKm(lat, lon, s.lat, s.lon) * 100) / 100 }))
+    .sort((a, b) => a.distance_km - b.distance_km)
+    .slice(0, k);
+}
+
+async function gzipAsset(env, path, cacheKey, ctx) {
+  const cache = caches.default;
+  const key = new Request(cacheKey);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  const response = await env.ASSETS.fetch(new Request(new URL(path, "https://assets.local")));
+  if (!response.ok) return json({ error: "Data file not found." }, 404);
+  // Decompress the pre-compressed JSON asset inside the Worker so every API client
+  // (browser, curl, scripts) receives plain JSON. Edge caching still keeps the payload small.
+  const compressed = await response.arrayBuffer();
+  const stream = new Response(compressed).body.pipeThrough(new DecompressionStream("gzip"));
+  const body = await new Response(stream).arrayBuffer();
+  const out = new Response(body, {
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "public, max-age=1800, s-maxage=3600",
+    },
+  });
+  const put = cache.put(key, out.clone());
+  if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Worker entry
+// ---------------------------------------------------------------------------
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith("/api/")) {
+      return env.ASSETS.fetch(request);
+    }
+    if (request.method !== "GET") {
+      return json({ error: "Method not allowed." }, 405, { allow: "GET" });
+    }
+    const client = request.headers.get("cf-connecting-ip") || "local";
+    const limit = checkRateLimit(client);
+    if (!limit.allowed) {
+      return json({ error: "Too many requests. Please wait a moment and try again." }, 429, {
+        "retry-after": String(limit.reset),
+        "x-ratelimit-remaining": "0",
+      });
+    }
+
+    try {
+      if (url.pathname === "/api/health") {
+        return json({
+          status: "ok", service: "AtmoSyn API", version: "3.0.0",
+          engines: { weatheroni: "Open-Meteo live weather", nimbora: "CPCB air quality + saved-model XGBoost forecasts" },
+          time: new Date().toISOString(),
+        });
+      }
+
+      if (url.pathname === "/api/locations") {
+        const query = (url.searchParams.get("q") || "").trim();
+        if (query.length < 2 || query.length > 80) return json({ results: [] });
+        if (!isValidCity(query)) return json({ results: [] });
+        const cache = caches.default;
+        const cacheKey = new Request(new URL("/api/locations?q=" + encodeURIComponent(query.toLowerCase()), url.origin));
+        const cached = await cache.match(cacheKey);
+        if (cached) return new Response(cached.body, cached);
+        try {
+          const geoUrl = new URL("https://geocoding-api.open-meteo.com/v1/search");
+          geoUrl.search = new URLSearchParams({ name: query, count: "7", language: "en", format: "json" });
+          const data = await fetchJson(geoUrl);
+          const results = (data.results || []).map(place => ({
+            id: place.id, name: place.name, admin1: place.admin1 || "", admin2: place.admin2 || "",
+            country: place.country || "", country_code: place.country_code || "",
+            latitude: place.latitude, longitude: place.longitude, timezone: place.timezone || "",
+          }));
+          const output = json({ results }, 200, { "cache-control": "public, max-age=1800, s-maxage=3600" });
+          const put = cache.put(cacheKey, output.clone());
+          if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+          return output;
+        } catch { return json({ error: "Couldn't load location suggestions." }, 502); }
+      }
+
+      if (url.pathname === "/api/weather") {
+        const city = (url.searchParams.get("city") || "").trim();
+        const latRaw = url.searchParams.get("latitude"), lonRaw = url.searchParams.get("longitude");
+        const hasCoordinates = latRaw !== null && lonRaw !== null;
+        const latitude = hasCoordinates ? Number(latRaw) : null, longitude = hasCoordinates ? Number(lonRaw) : null;
+        const validCity = isValidCity(city);
+        const validCoordinates = hasCoordinates && isValidCoords(latitude, longitude);
+        if (!validCity && !validCoordinates) return json({ error: "Enter a valid city name or location." }, 400);
+        const key = validCoordinates ? `coords:${latitude.toFixed(2)},${longitude.toFixed(2)}` : `city:${city.toLowerCase()}`;
+        const cache = caches.default;
+        const cacheKey = new Request(new URL("/api/weather?key=" + encodeURIComponent(key), url.origin));
+        const cached = await cache.match(cacheKey);
+        if (cached) return new Response(cached.body, cached);
+        try {
+          const result = await getWeather({ city, latitude: validCoordinates ? latitude : null, longitude: validCoordinates ? longitude : null });
+          if (!result) return json({ error: "We couldn't find that city. Check the spelling and try again." }, 404);
+          const output = json(result, 200, { "cache-control": "public, max-age=300, s-maxage=600" });
+          const put = cache.put(cacheKey, output.clone());
+          if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+          return output;
+        } catch (error) { return json({ error: error.message || "Weather service is temporarily unavailable." }, 502); }
+      }
+
+      if (url.pathname === "/api/environment") {
+        // Unified live environment endpoint: weather + CPCB AQI at a station or coordinates.
+        const stationId = url.searchParams.get("station");
+        let lat = url.searchParams.get("latitude") !== null ? Number(url.searchParams.get("latitude")) : null;
+        let lon = url.searchParams.get("longitude") !== null ? Number(url.searchParams.get("longitude")) : null;
+        let station = null;
+        if (stationId) {
+          if (!isValidStationId(stationId)) return json({ error: "Invalid station id." }, 400);
+          const data = await loadAssetJson(env, "/data/stations.json");
+          station = data.stations.find(s => s.id === stationId) || null;
+          if (!station) return json({ error: "Station not found." }, 404);
+          if (station.lat !== null && station.lon !== null) { lat = station.lat; lon = station.lon; }
+        }
+        if (!isValidCoords(lat, lon)) return json({ error: "Provide a station id or valid latitude and longitude." }, 400);
+        const key = station ? `station:${station.id}` : `coords:${lat.toFixed(3)},${lon.toFixed(3)}`;
+        const cache = caches.default;
+        const cacheKey = new Request(new URL("/api/environment?key=" + encodeURIComponent(key), url.origin));
+        const cached = await cache.match(cacheKey);
+        if (cached) return new Response(cached.body, cached);
+        try {
+          const weather = await getWeather({ city: null, latitude: lat, longitude: lon });
+          if (!weather) return json({ error: "Location not found." }, 404);
+          if (station) weather.location.name = station.name.split(" - ")[0] + " area";
+          const out = {
+            ...weather,
+            station: station ? { id: station.id, name: station.name, city: station.city, state: station.state, operator: station.operator, lat: station.lat, lon: station.lon } : null,
+          };
+          const output = json(out, 200, { "cache-control": "public, max-age=300, s-maxage=600" });
+          const put = cache.put(cacheKey, output.clone());
+          if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+          return output;
+        } catch (error) { return json({ error: error.message || "Environment service is temporarily unavailable." }, 502); }
+      }
+
+      if (url.pathname === "/api/major-cities") {
+        const cache = caches.default;
+        const cacheKey = new Request(new URL("/api/major-cities", url.origin));
+        const cached = await cache.match(cacheKey);
+        if (cached) return new Response(cached.body, cached);
+        try {
+          const airUrl = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
+          airUrl.search = new URLSearchParams({
+            latitude: MAJOR_CITIES.map(c => c[1]).join(","),
+            longitude: MAJOR_CITIES.map(c => c[2]).join(","),
+            current: POLLUTANTS.map(p => p.api).join(","),
+            timezone: "Asia/Kolkata",
+          });
+          const data = await fetchJson(airUrl);
+          const rows = Array.isArray(data) ? data : [data];
+          const cities = MAJOR_CITIES.map(([name, lat, lon], i) => {
+            const cur = rows[i]?.current || {};
+            const conc = {};
+            for (const p of POLLUTANTS) {
+              const v = cur[p.api];
+              conc[p.key] = v === null || v === undefined ? null : Number(v) / (p.key === "co" ? 1000 : 1);
+            }
+            const { aqi, prominent } = computeAqi(conc);
+            return {
+              city: name, lat, lon, aqi, prominent, category: aqi === null ? "Unavailable" : aqiCategory(aqi),
+              pm25: conc.pm25, pm10: conc.pm10, updated: cur.time || null,
+            };
+          });
+          const output = json({ count: cities.length, cities, source: "CAMS via Open-Meteo, CPCB AQI",
+            fetched_at: new Date().toISOString(), data_kind: "live" }, 200, { "cache-control": "public, max-age=600, s-maxage=900" });
+          const put = cache.put(cacheKey, output.clone());
+          if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+          return output;
+        } catch { return json({ error: "Live city air quality is temporarily unavailable." }, 502); }
+      }
+
+      if (url.pathname === "/api/stations") {
+        const [stations, latest] = await Promise.all([
+          loadAssetJson(env, "/data/stations.json"),
+          loadAssetJson(env, "/data/latest.json"),
+        ]);
+        const list = stations.stations.map(s => ({
+          ...s, latest: latest.stations[s.id] || null,
+        }));
+        return json({ count: list.length, snapshot: latest.snapshot, stations: list }, 200, { "cache-control": "public, max-age=600, s-maxage=1800" });
+      }
+
+      if (url.pathname === "/api/stations/nearest") {
+        const lat = Number(url.searchParams.get("latitude")), lon = Number(url.searchParams.get("longitude"));
+        const k = Math.min(Math.max(Number(url.searchParams.get("limit")) || 5, 1), 20);
+        if (!isValidCoords(lat, lon)) return json({ error: "Provide valid latitude and longitude." }, 400);
+        const [stations, latest] = await Promise.all([
+          loadAssetJson(env, "/data/stations.json"),
+          loadAssetJson(env, "/data/latest.json"),
+        ]);
+        const nearest = nearestStations(stations.stations, lat, lon, k).map(s => ({ ...s, latest: latest.stations[s.id] || null }));
+        return json({ latitude: lat, longitude: lon, results: nearest }, 200, { "cache-control": "public, max-age=300, s-maxage=900" });
+      }
+
+      if (url.pathname === "/api/forecast") {
+        const stationId = url.searchParams.get("station");
+        const target = (url.searchParams.get("target") || "aqi").toLowerCase();
+        if (!["aqi", "pm25"].includes(target)) return json({ error: "target must be aqi or pm25." }, 400);
+        if (!isValidStationId(stationId)) return json({ error: "Provide a valid station id." }, 400);
+        const data = await loadAssetJson(env, `/data/forecasts_${target}.json`);
+        const forecast = data.stations[stationId];
+        if (!forecast) return json({ error: "No forecast is available for this station." }, 404);
+        return json({
+          station_id: stationId, target, generated_utc: data.generated_utc, snapshot: data.snapshot,
+          horizons: data.horizons, origin: forecast.origin, horizons_data: forecast.h,
+          inputs: forecast.inputs,
+          method: "XGBoost temporal model (saved artifacts), batch inference from the latest observed feature row",
+          data_kind: "model_forecast",
+        }, 200, { "cache-control": "public, max-age=600, s-maxage=1800" });
+      }
+
+      if (url.pathname === "/api/history") {
+        const stationId = url.searchParams.get("station");
+        if (!isValidStationId(stationId)) return json({ error: "Provide a valid station id." }, 400);
+        return await gzipAsset(env, `/data/history/${stationId}.json.gz`, new URL(`/api/history?station=${stationId}`, url.origin).toString(), ctx);
+      }
+      if (url.pathname === "/api/anomalies") {
+        return await gzipAsset(env, "/data/anomalies.json.gz", new URL("/api/anomalies", url.origin).toString(), ctx);
+      }
+      if (url.pathname === "/api/episodes") {
+        return await gzipAsset(env, "/data/episodes.json.gz", new URL("/api/episodes", url.origin).toString(), ctx);
+      }
+      if (url.pathname === "/api/high-pollution") {
+        return await gzipAsset(env, "/data/high_pollution.json.gz", new URL("/api/high-pollution", url.origin).toString(), ctx);
+      }
+
+      return json({ error: "API endpoint not found." }, 404);
+    } catch (error) {
+      console.error("AtmoSyn API error", url.pathname, error && error.stack || error);
+      return json({ error: "The service is temporarily unavailable. Please try again shortly." }, 502);
+    }
+  },
+};

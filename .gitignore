@@ -18,6 +18,15 @@ models/anomaly/
 models/metadata/
 *.zip
 
+# Node / Cloudflare build state
+node_modules/
+.wrangler/
+.tmp/
+tmp/
+
+# Local screenshots and scratch output
+screenshots/
+
 # OS / editor
 .DS_Store
 .idea/

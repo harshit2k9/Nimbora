@@ -1,0 +1,19 @@
+{
+  "name": "atmosyn",
+  "version": "3.0.0",
+  "private": true,
+  "description": "AtmoSyn - unified weather and environmental intelligence platform. Weatheroni weather engine + Nimbora air-quality engine on Cloudflare Workers.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "data": "python scripts/export_atmosyn_data.py",
+    "test": "node --check src/index.js && node --test tests/node/*.test.mjs",
+    "test:api": "node scripts/check_api.mjs"
+  },
+  "keywords": ["weather", "air-quality", "aqi", "cloudflare-workers", "open-meteo", "xgboost"],
+  "license": "MIT",
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nimbora"
 version = "1.0.0"
-description = "Nimbora: nationwide air-quality forecasting, spike intelligence and feature importance for India."
+description = "AtmoSyn (Nimbora air-quality engine + Weatheroni weather engine): unified weather and environmental intelligence for India. The Python package keeps the Nimbora pipeline name for research reproducibility."
 requires-python = ">=3.11"
 dependencies = [
     "pandas",
@@ -22,6 +22,9 @@ dependencies = [
     "matplotlib",
     "scipy",
 ]
+
+[project.urls]
+Homepage = "https://github.com/harshit2k9/Nimbora"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,0 +1,84 @@
+// Integration checks for a running AtmoSyn Worker (local `npm run dev` or deployed URL).
+// Usage: ATMOSYN_URL=http://127.0.0.1:8787 node scripts/check_api.mjs
+const BASE = (process.env.ATMOSYN_URL || "http://127.0.0.1:8787").replace(/\/$/, "");
+let passed = 0, failed = 0;
+const check = (name, cond, detail = "") => {
+  if (cond) { passed += 1; console.log(`  ok   ${name}`); }
+  else { failed += 1; console.error(`  FAIL ${name}${detail ? " — " + detail : ""}`); }
+};
+const get = async (path, opts = {}) => {
+  const response = await fetch(BASE + path, opts);
+  const text = await response.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* not json */ }
+  return { response, json, text };
+};
+
+const health = await get("/api/health");
+check("health 200", health.response.status === 200 && health.json?.status === "ok");
+
+const index = await get("/");
+check("index.html served", index.response.status === 200 && index.text.includes("AtmoSyn"));
+
+const manifest = await get("/data/manifest.json");
+check("manifest names AtmoSyn", manifest.json?.name === "AtmoSyn" && manifest.json?.counts?.stations === 350);
+check("model validation passed", manifest.json?.model_validation?.status === "ok");
+
+const locations = await get("/api/locations?q=Delhi");
+check("locations returns suggestions", Array.isArray(locations.json?.results) && locations.json.results.length > 0);
+
+const weather = await get("/api/weather?city=Delhi");
+check("weather has current + hourly + daily", weather.response.status === 200 && weather.json?.current?.temperature_2m !== undefined && weather.json?.hourly?.time?.length > 0 && weather.json?.daily?.time?.length === 7);
+check("weather includes live CPCB air quality", weather.json?.airQuality?.aqi > 0 && weather.json.airQuality.forecast.length > 0);
+check("CO concentration in mg/m3", weather.json?.airQuality?.now?.co === null || weather.json.airQuality.now.co < 100);
+
+const env = await get("/api/environment?station=site_5469");
+check("environment for station (live APIs)", env.response.status === 200 && env.json?.station?.id === "site_5469" && env.json?.airQuality?.aqi > 0);
+check("environment has last 24 h AQI history", env.json?.airQuality?.history?.length >= 10);
+
+const envCoords = await get("/api/environment?latitude=28.6139&longitude=77.209");
+check("environment for coordinates", envCoords.response.status === 200 && envCoords.json?.current?.weather_code !== undefined);
+
+const nearest = await get("/api/stations/nearest?latitude=28.6139&longitude=77.209&limit=3");
+check("nearest stations sorted", nearest.response.status === 200 && nearest.json?.results?.length === 3 && nearest.json.results[0].distance_km <= nearest.json.results[1].distance_km);
+
+const stations = await get("/api/stations");
+check("stations endpoint lists 350 with latest observed", stations.json?.count === 350 && stations.json.stations[0].latest?.aqi !== undefined);
+
+const fcAqi = await get("/api/forecast?station=site_5469&target=aqi");
+const fcPm = await get("/api/forecast?station=site_5469&target=pm25");
+check("AQI forecast has 5 horizons", fcAqi.response.status === 200 && ["1", "3", "6", "12", "24"].every(h => Array.isArray(fcAqi.json?.horizons_data?.[h])));
+check("AQI forecast bounds ordered", Object.values(fcAqi.json.horizons_data).every(([p, lo, hi]) => lo <= p && p <= hi));
+check("PM2.5 forecast has 5 horizons", fcPm.response.status === 200 && ["1", "3", "6", "12", "24"].every(h => Array.isArray(fcPm.json?.horizons_data?.[h])));
+check("forecast origin matches snapshot", fcAqi.json?.origin === manifest.json?.snapshot_time);
+
+// station forecast served by API matches the static saved-model export exactly (same source data)
+const staticFc = await get("/data/forecasts_aqi.json");
+const s = staticFc.json.stations.site_5469;
+check("API forecast equals saved-model export", JSON.stringify(s.h) === JSON.stringify(fcAqi.json.horizons_data));
+
+const history = await get("/api/history?station=site_5469");
+check("history gzip decompressed", history.response.status === 200 && history.json?.daily?.d?.length > 1000 && history.json?.hourly?.ts?.length > 100);
+check("history has patterns, baseline, correlations", history.json?.patterns?.hour?.mean?.length === 24 && history.json?.baseline?.n > 0 && history.json?.corr?.cols?.length === 8);
+
+const anomalies = await get("/api/anomalies");
+check("anomalies gzip decompressed", anomalies.response.status === 200 && anomalies.json?.ts?.length > 100000 && anomalies.json?.si?.length === anomalies.json?.ts?.length);
+const episodes = await get("/api/episodes");
+check("episodes gzip decompressed", episodes.response.status === 200 && episodes.json?.start?.length > 1000);
+const hp = await get("/api/high-pollution");
+check("high pollution windows decompressed", hp.response.status === 200 && hp.json?.si?.length > 50000);
+
+const cities = await get("/api/major-cities");
+check("major cities live AQI", cities.response.status === 200 && cities.json?.cities?.length === 30 && cities.json.cities.some(c => c.aqi > 0));
+
+const bad = [
+  ["/api/weather", 400], ["/api/weather?city=%3Cscript%3E", 400], ["/api/forecast?station=site_5469&target=bad", 400],
+  ["/api/history?station=../x", 400], ["/api/stations/nearest?latitude=999&longitude=77", 400], ["/api/unknown", 404],
+];
+for (const [path, expected] of bad) {
+  const r = await get(path);
+  check(`invalid request ${path} -> ${expected}`, r.response.status === expected, `got ${r.response.status}`);
+}
+
+console.log(`\nAPI checks: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

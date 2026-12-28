@@ -1,0 +1,16 @@
+{
+  "checked_stations": [
+    "site_1542",
+    "site_300",
+    "site_1423",
+    "site_303",
+    "site_301",
+    "site_5400",
+    "site_1438",
+    "site_297"
+  ],
+  "max_abs_diff_aqi": 0.004949340820303405,
+  "max_abs_diff_pm25": 0.004942626953123863,
+  "status": "ok",
+  "tolerance": 0.02
+}

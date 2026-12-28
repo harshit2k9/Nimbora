@@ -1,0 +1,113 @@
+name: AtmoSyn CI and Deploy
+
+on:
+  push:
+    branches: ["main", "freebuff/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atmosyn-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node-tests:
+    name: Worker unit and API checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Worker unit tests
+        run: npm test
+      - name: Start local Worker for API integration checks
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > wrangler-ci.log 2>&1 &
+          echo $! > wrangler-ci.pid
+          for i in $(seq 1 40); do
+            if curl -sf -m 2 http://127.0.0.1:8787/api/health > /dev/null; then
+              echo "Local Worker is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Local Worker did not start in time"
+          cat wrangler-ci.log
+          exit 1
+      - name: API integration checks
+        env:
+          ATMOSYN_URL: http://127.0.0.1:8787
+        run: node scripts/check_api.mjs
+      - name: Stop local Worker
+        if: always()
+        run: |
+          if [ -f wrangler-ci.pid ]; then kill "$(cat wrangler-ci.pid)" 2>/dev/null || true; fi
+          cat wrangler-ci.log || true
+
+  python-tests:
+    name: Python pipeline tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run pytest
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q
+
+  deploy:
+    name: Deploy to Cloudflare Workers
+    needs: [node-tests, python-tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Check Cloudflare secrets
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CF_API_TOKEN" ] || [ -z "$CF_ACCOUNT_ID" ]; then
+            echo "::error::Missing Cloudflare secrets. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the GitHub repository: Settings -> Secrets and variables -> Actions -> New repository secret."
+            exit 1
+          fi
+      - name: Deploy Worker and static assets
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: .
+          command: deploy
+      - name: Verify deployed site and API
+        env:
+          ATMOSYN_URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: |
+          echo "Deployment URL: $ATMOSYN_URL"
+          if [ -z "$ATMOSYN_URL" ]; then
+            echo "::error::Wrangler did not return a deployment URL. Check the deploy step log."
+            exit 1
+          fi
+          curl -fsS -m 15 "$ATMOSYN_URL/api/health"
+          curl -fsS -m 15 "$ATMOSYN_URL/" | grep -q "AtmoSyn"
+          node scripts/check_api.mjs
