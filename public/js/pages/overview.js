@@ -78,8 +78,8 @@ export async function render(root, ctx) {
               <div style="font-size:1rem;font-weight:750;margin-top:6px">Live forecast (next 24 h)</div>
               <div class="meta">CAMS AQI: mean <strong style="color:#fff">${C.num(fcMean, 0)}</strong> · peak <strong style="color:#fff">${C.num(fcPeak, 0)}</strong>${fcList.length ? ` (${C.esc(C.fmtHour(fcList.reduce((a, b) => Number(b.aqi) > Number(a.aqi) ? b : a).time))} IST)` : ""}</div>
               <div class="meta" style="margin-top:8px">Live XGBoost forecast · live inputs at ${C.esc(C.fmtDateTime(fcAqi.origin))} IST</div>
-              <div class="meta">AQI +24 h: <strong style="color:#fff">${C.num(xAqi24?.[0], 1)}</strong> <span style="opacity:.8">(90% range ${C.num(xAqi24?.[1], 0)}–${C.num(xAqi24?.[2], 0)})</span></div>
-              <div class="meta">PM2.5 +24 h: <strong style="color:#fff">${C.num(xPm24?.[0], 1)} µg/m³</strong> <span style="opacity:.8">(range ${C.num(xPm24?.[1], 0)}–${C.num(xPm24?.[2], 0)})</span></div>
+              <div class="meta">AQI +24 h: <strong style="color:#fff">${C.num(xAqi24?.[0], 1)}</strong> <span style="opacity:.8">(live-domain interval not calibrated)</span></div>
+              <div class="meta">PM2.5 +24 h: <strong style="color:#fff">${C.num(xPm24?.[0], 1)} µg/m³</strong> <span style="opacity:.8">(live-domain interval not calibrated)</span></div>
               <div class="meta" style="margin-top:8px;font-size:0.76rem">${statusBadge(env)}</div>
             </div>
           </div>
@@ -91,8 +91,8 @@ export async function render(root, ctx) {
             <article class="card kpi"><span class="k-label">PM2.5 (live)</span><span class="k-value">${C.num(airNow.pm25, 1)} <span class="small muted">µg/m³</span></span><span class="k-sub">CAMS at this location</span></article>
             <article class="card kpi"><span class="k-label">Observed AQI (snapshot)</span><span class="k-value">${C.num(latest.aqi, 0)}</span><span class="k-sub">${C.esc(latest.category || "–")} · ${C.esc(C.fmtDateTime(latest.ts))} IST</span></article>
             <article class="card kpi"><span class="k-label">30-day mean AQI</span><span class="k-value">${C.num(latest.mean_aqi_30d, 0)}</span><span class="k-sub">Observed CPCB hours</span></article>
-            <article class="card kpi"><span class="k-label">Live XGBoost AQI +1 h</span><span class="k-value">${C.num(xAqi1?.[0], 1)}</span><span class="k-sub">Range ${C.num(xAqi1?.[1], 0)}–${C.num(xAqi1?.[2], 0)} · ${C.esc(C.aqiCategory(xAqi1?.[0]))}</span></article>
-            <article class="card kpi"><span class="k-label">Live XGBoost AQI +24 h</span><span class="k-value">${C.num(xAqi24?.[0], 1)}</span><span class="k-sub">Range ${C.num(xAqi24?.[1], 0)}–${C.num(xAqi24?.[2], 0)} · ${C.esc(C.aqiCategory(xAqi24?.[0]))}</span></article>
+            <article class="card kpi"><span class="k-label">Live XGBoost AQI +1 h</span><span class="k-value">${C.num(xAqi1?.[0], 1)}</span><span class="k-sub">${C.esc(C.aqiCategory(xAqi1?.[0]))} · live interval not calibrated</span></article>
+            <article class="card kpi"><span class="k-label">Live XGBoost AQI +24 h</span><span class="k-value">${C.num(xAqi24?.[0], 1)}</span><span class="k-sub">${C.esc(C.aqiCategory(xAqi24?.[0]))} · live interval not calibrated</span></article>
           </div>
         </section>
 

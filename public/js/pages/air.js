@@ -175,7 +175,7 @@ export async function render(root, ctx) {
               </div>
             </div>
           </div>
-          <p class="small muted" style="margin:8px 0 0">CAMS atmospheric model via Open-Meteo, converted with CPCB sub-index formulas (24 h / 8 h averaging windows where available; current concentrations are used for this snapshot table). Values can differ from official CPCB monitors.</p>
+          <p class="small muted" style="margin:8px 0 0">CAMS atmospheric model via Open-Meteo. AQI is calculated from rolling 24 h / 8 h pollutant averages and CPCB minimum-coverage rules. Values are gridded model estimates and can differ from official CPCB monitors.</p>
         </section>`;
       const cityMap = createMap(citiesEl.querySelector("#cityMap"), {
         points: cities.map(c => ({ ...c, lat: c.lat, lon: c.lon })), center: [22.5, 79.5], zoom: 5,

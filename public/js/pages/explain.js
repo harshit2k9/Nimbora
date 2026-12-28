@@ -264,7 +264,7 @@ export async function render(root, ctx) {
             <li>Geographic holdouts test transfer to unseen stations/cities, but all stations belong to the same national CPCB network and methodology.</li>
             <li>Anomaly labels are not ground truth; the detector is evaluated against a rule-based heuristic reference.</li>
             <li>Forecasts are statistical associations; they do not attribute pollution to specific sources. Gain importance is not causation and is not SHAP.</li>
-            <li>XGBoost forecasts are evaluated live at request time from Open-Meteo CAMS air-quality and weather inputs (past 5 days). The models were trained on CPCB station observations, so live CAMS inputs are an approximation of station observations; the live CAMS API forecast runs alongside as a separate live prediction.</li>
+            <li>XGBoost forecasts are evaluated live at request time from Open-Meteo CAMS air-quality and weather inputs (past 5 days). The models were trained on CPCB station observations, so transfer to CAMS inputs is not yet independently validated. Live prediction intervals are withheld until paired CAMS/CPCB calibration is complete; the live CAMS API forecast runs alongside as a separate live prediction.</li>
           </ul>
         </details>`;
 
@@ -273,7 +273,7 @@ export async function render(root, ctx) {
         const slot = body.querySelector("#exStationFc");
         if (!slot) return;
         const v = f.horizons_data?.[String(state.horizon)];
-        slot.textContent = `${C.num(v?.[0], 2)} (90% range ${C.num(v?.[1], 0)}–${C.num(v?.[2], 0)}) from live inputs at ${C.fmtDateTime(f.origin)} IST${f.mode === "live" ? " · live inference" : ""}${state.target === "aqi" ? " · " + C.aqiCategory(v?.[0]) : " µg/m³"}`;
+        slot.textContent = `${C.num(v?.[0], 2)} (live-domain interval not calibrated) from live inputs at ${C.fmtDateTime(f.origin)} IST${f.mode === "live" ? " · live inference" : ""}${state.target === "aqi" ? " · " + C.aqiCategory(v?.[0]) : " µg/m³"}`;
         slot.classList.remove("muted");
       }).catch(() => { const slot = body.querySelector("#exStationFc"); if (slot) slot.textContent = "unavailable"; });
 

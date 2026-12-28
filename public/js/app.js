@@ -133,8 +133,8 @@ function updateTopbar() {
   if (dataBadge) {
     const snapshot = state.manifest?.snapshot_time;
     dataBadge.className = "badge live";
-    dataBadge.textContent = "Live APIs · CPCB snapshot";
-    dataBadge.title = `Live weather and CAMS air quality update on request. Research data and XGBoost forecasts use the CPCB snapshot${snapshot ? " from " + C.fmtDateTime(snapshot) + " IST" : ""}.`;
+    dataBadge.textContent = "Live APIs · live model forecasts";
+    dataBadge.title = `Weather, CAMS air quality and XGBoost forecasts are fetched/evaluated live. Historical CPCB station records and anomaly analytics remain based on the research snapshot${snapshot ? " from " + C.fmtDateTime(snapshot) + " IST" : ""}.`;
   }
 }
 
