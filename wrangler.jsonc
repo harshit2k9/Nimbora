@@ -4,7 +4,7 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-27",
   "observability": { "enabled": true },
-  "triggers": { "crons": ["0 */3 * * *"] },
+  "triggers": { "crons": ["0 * * * *"] },
   "d1_databases": [{
     "binding": "ATMOSYN_DB",
     "database_name": "atmosyn-live",

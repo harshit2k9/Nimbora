@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   aqiCategory, subIndex, computeAqi, rollingMean, buildCpcbSeries, summarizeLiveAir,
   weatherCode, haversineKm, nearestStations, isValidCity, isValidCoords, isValidStationId,
-  checkRateLimit,
+  checkRateLimit, parseCpcbNumber, parseCpcbTimestamp, normalizeCpcbLiveFeed, selectCpcbObservation,
 } from "../../src/index.js";
 
 test("CPCB AQI categories follow the 0-500 breakpoints", () => {
@@ -138,4 +138,71 @@ test("rate limiter blocks after the limit inside the window", () => {
   const key = "test-ip-" + Math.random();
   for (let i = 0; i < 3; i++) assert.equal(checkRateLimit(key, 3, 60000).allowed, true);
   assert.equal(checkRateLimit(key, 3, 60000).allowed, false);
+});
+
+
+test("CPCB live feed normalization preserves measured AQI, pollutant metrics and freshness", () => {
+  const now = Date.parse("2026-12-28T06:00:00.000Z");
+  const rows = normalizeCpcbLiveFeed({
+    country: [{
+      stateId: "Haryana",
+      citiesInState: [{
+        cityId: "Gurugram",
+        stationsInCity: [{
+          siteId: "site_103",
+          stationName: "Sector 51, Gurugram",
+          latitude: "28.43",
+          longitude: "77.07",
+          airQualityIndexValue: "142",
+          lastUpdate: "28-12-2026 11:30:00",
+          pollutants: [
+            { indexId: "PM2.5", avg: "72.4" },
+            { indexId: "PM10", avg: "118" },
+            { indexId: "NO2", avg: "31" },
+          ],
+        }],
+      }],
+    }],
+  }, now);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, "site_103");
+  assert.equal(rows[0].aqi, 142);
+  assert.equal(rows[0].category, "Moderate");
+  assert.equal(rows[0].observed_at, "2026-12-28T06:00:00.000Z");
+  assert.equal(rows[0].freshness, "fresh");
+  assert.equal(rows[0].pollutants.pm25, 72.4);
+  assert.equal(rows[0].pollutants.pm10, 118);
+  assert.equal(rows[0].pollutants.no2, 31);
+  assert.equal(rows[0].data_kind, "cpcb_observed");
+});
+
+test("CPCB feed treats NA and old observations as unavailable or delayed, not fresh", () => {
+  const now = Date.parse("2026-12-28T06:00:00.000Z");
+  const rows = normalizeCpcbLiveFeed({
+    country: [{
+      stateId: "Delhi",
+      citiesInState: [{
+        cityId: "Delhi",
+        stationsInCity: [
+          { siteId: "site_1", stationName: "Old Reading", airQualityIndexValue: "90", lastUpdate: "28-12-2026 06:00:00" },
+          { siteId: "site_2", stationName: "No Reading", airQualityIndexValue: "NA", lastUpdate: "NA" },
+        ],
+      }],
+    }],
+  }, now);
+  assert.equal(rows[0].freshness, "delayed");
+  assert.equal(rows[1].aqi, null);
+  assert.equal(rows[1].reading_state, "no_reading");
+  assert.equal(parseCpcbNumber("NA"), null);
+  assert.equal(parseCpcbTimestamp("NA"), null);
+});
+
+test("CPCB observation selection prefers exact station IDs and nearest stations within range", () => {
+  const rows = [
+    { id: "site_1", lat: 28.6, lon: 77.2, aqi: 100 },
+    { id: "site_2", lat: 28.7, lon: 77.3, aqi: 120 },
+  ];
+  assert.equal(selectCpcbObservation(rows, { stationId: "site_2" }).aqi, 120);
+  assert.equal(selectCpcbObservation(rows, { lat: 28.61, lon: 77.21, maxDistanceKm: 20 }).id, "site_1");
+  assert.equal(selectCpcbObservation(rows, { lat: 20, lon: 77, maxDistanceKm: 20 }), null);
 });

@@ -64,9 +64,9 @@ export async function render(root, ctx) {
         <div class="grid cols-3">
           <article class="kpi"><span class="k-label">Temperature</span><span class="k-value">${C.fmtTemp(cur.temperature_2m, ctx.units)}</span><span class="k-sub">${C.esc(cur.description || "")} · feels ${C.fmtTemp(cur.apparent_temperature, ctx.units)}</span></article>
           <article class="kpi"><span class="k-label">Wind &amp; humidity</span><span class="k-value">${C.num(cur.wind_speed_10m, 1)} <span class="small muted">km/h</span></span><span class="k-sub">${C.windDir(cur.wind_direction_10m)} · humidity ${C.num(cur.relative_humidity_2m, 0)}%</span></article>
-          <article class="kpi"><span class="k-label">Live CPCB AQI</span><span class="k-value">${air ? C.num(air.aqi, 0) : "–"}</span><span class="k-sub">${air ? C.esc(air.category) + " · PM2.5 " + C.num(air.now?.pm25, 1) + " µg/m³" : "Air quality unavailable"}</span></article>
+          <article class="kpi"><span class="k-label">${air?.data_kind === "cpcb_observed" ? "CPCB measured AQI" : "CAMS modelled AQI (fallback)"}</span><span class="k-value">${air ? C.num(air.aqi, 0) : "–"}</span><span class="k-sub">${air ? C.esc(air.category) + " · PM2.5 " + C.num(air.now?.pm25, 1) + " µg/m³" : "Air quality unavailable"}</span></article>
         </div>
-        <p class="small muted" style="margin:8px 0 0">Weather and AQI are modelled at the same coordinates by Open-Meteo (CAMS for air quality).</p>
+        <p class="small muted" style="margin:8px 0 0">Weather is from Open-Meteo. Current AQI uses CPCB monitor observations when fresh; otherwise it is a clearly labelled CAMS grid estimate.</p>
       </div>` : `<div class="note warn">Live weather and air quality are not reachable right now. Observed history and model forecasts are still shown below.</div>`;
 
       // Forecast alignment table + chart (live 24h)

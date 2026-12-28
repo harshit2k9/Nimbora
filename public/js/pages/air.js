@@ -1,4 +1,4 @@
-// Air Quality Intelligence - live CPCB AQI (CAMS), Plan My Day, national city map and Station Explorer.
+// Air Quality Intelligence - live CPCB monitor AQI with CAMS fallback, Plan My Day, national city map and Station Explorer.
 import * as C from "../core.js";
 import { api } from "../api.js";
 import { createChart, lineDataset, registerPlugins, destroyCharts } from "../charts.js";
@@ -14,7 +14,7 @@ export async function render(root, ctx) {
       <div>
         <p class="eyebrow">Nimbora engine · air-quality intelligence</p>
         <h1>Air Quality Intelligence</h1>
-        <p class="subtitle">Live CPCB AQI from CAMS pollutants at <strong>${C.esc(ctx.liveLabel())}</strong>, a 24-hour live forecast, the Plan My Day cleaner-time finder, the national city map and the Station Explorer for 350 CPCB monitoring stations.</p>
+        <p class="subtitle">Current AQI prefers fresh CPCB monitor readings at <strong>${C.esc(ctx.liveLabel())}</strong>, with clearly labelled CAMS estimates as a fallback. Explore the 24-hour model forecast, Plan My Day, national city map and 350-station historical explorer.</p>
       </div>
       <div class="flex">
         <button class="btn small" type="button" id="airRefresh">Refresh live data</button>
@@ -27,7 +27,7 @@ export async function render(root, ctx) {
     <section class="section">
       <details class="accordion"><summary>What do the AQI colours mean? (CPCB National AQI)</summary>
         ${C.tableHtml(["Category", "AQI range", "What it means"], C.AQI_CATEGORIES.map((c, i) => [C.categoryPill(c), C.AQI_RANGES[i], C.esc(C.AQI_ADVICE[c])]))}
-        <p class="small muted" style="margin:8px 0 0">Categories follow the CPCB National Air Quality Index (India, 0–500 scale). Live values are modelled CAMS concentrations converted with CPCB sub-index formulas; they can differ from official CPCB monitors.</p>
+        <p class="small muted" style="margin:8px 0 0">Categories follow the CPCB National Air Quality Index (India, 0–500 scale). Current AQI prefers measured CPCB station readings. CAMS grid estimates are used only as a labelled fallback when fresh CPCB data is unavailable; forecasts remain modelled values.</p>
       </details>
     </section>`;
 
@@ -73,16 +73,16 @@ export async function render(root, ctx) {
         </section>
 
         <section class="section">
-          <div class="section-head"><h2>Pollutants now</h2><span class="subtitle">CAMS concentrations at this location · CO in mg/m³, others in µg/m³</span></div>
+          <div class="section-head"><h2>Pollutants now</h2><span class="subtitle">${air.data_kind === "cpcb_observed" ? "CPCB monitor pollutant metrics" : "CAMS modelled concentrations (fallback)"} · CO in mg/m³, others in µg/m³</span></div>
           <div class="grid cols-6">
             ${POLL_KEYS.map(k => `<article class="card kpi"><span class="k-label">${C.esc(C.POLLUTANT_META[k].label)}</span><span class="k-value">${C.num(now[k], k === "co" ? 2 : 1)}</span><span class="k-sub">${POLL_UNITS[k]}${air.prominent === k ? " · prominent pollutant" : ""}</span></article>`).join("")}
-            <article class="card kpi"><span class="k-label">Prominent pollutant</span><span class="k-value" style="font-size:1.2rem">${C.esc((air.prominent || "n/a").toUpperCase())}</span><span class="k-sub">Drives the CPCB AQI</span></article>
+            <article class="card kpi"><span class="k-label">Prominent pollutant</span><span class="k-value" style="font-size:1.2rem">${C.esc((air.prominent || "n/a").toUpperCase())}</span><span class="k-sub">${air.data_kind === "cpcb_observed" ? "Reported with CPCB station AQI" : "CAMS-derived prominent pollutant"}</span></article>
           </div>
         </section>
 
         <section class="section grid sidebar">
           <div class="card">
-            <div class="card-title"><h3>Live AQI · last 24 h and next 24 h</h3><span class="badge forecast">CAMS FORECAST</span></div>
+            <div class="card-title"><h3>Live AQI context · CAMS history and forecast</h3><span class="badge forecast">CAMS FORECAST</span></div>
             <div class="chart-box"><canvas id="airChart" aria-label="Live air quality chart"></canvas></div>
             <p class="small caption muted" style="margin:8px 0 0">${C.esc(weatherLine)}</p>
           </div>

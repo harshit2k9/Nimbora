@@ -192,14 +192,14 @@ const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(d
 
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-async function fetchJson(url, { retries = 1, timeoutMs = 12000 } = {}) {
+async function fetchJson(url, { retries = 1, timeoutMs = 12000, headers = {} } = {}) {
   let lastError;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "AtmoSyn/3.0 (Open-Meteo client)" } });
+        const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "Mozilla/5.0 (compatible; AtmoSyn/3.1; +https://atmosyn.harshit2k9.workers.dev)", accept: "application/json", ...headers } });
         if (!response.ok) {
           const retryable = response.status === 429 || response.status >= 500;
           if (retryable && attempt < retries) {
@@ -370,6 +370,179 @@ async function loadAssetJson(env, path) {
   const data = await response.json();
   assetCache.set(path, data);
   return data;
+}
+
+
+// ---------------------------------------------------------------------------
+// CPCB public live monitor feed (latest station reading; CPCB-hosted RSS JSON)
+// ---------------------------------------------------------------------------
+const CPCB_LIVE_FEED_URL = "https://airquality.cpcb.gov.in/caaqms/iit_rss_feed_with_coordinates";
+const CPCB_FRESHNESS_MS = 3 * 60 * 60 * 1000;
+let cpcbFeedCache = null;
+
+export function parseCpcbNumber(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const text = String(value).trim();
+  if (!text || ["NA", "N/A", "-", "NULL"].includes(text.toUpperCase())) return null;
+  const number = Number(text.replace(/,/g, ""));
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+/** CPCB timestamps are IST clock time; ISO timestamps with offsets retain their offset. */
+export function parseCpcbTimestamp(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw || raw.toUpperCase() === "NA") return null;
+  const local = raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (local) {
+    const [, d, m, y, h, min, sec = "0"] = local;
+    const ms = Date.UTC(Number(y), Number(m) - 1, Number(d), Number(h), Number(min), Number(sec)) - 330 * 60000;
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  }
+  const isoLocal = raw.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if (isoLocal) {
+    const [, y, m, d, h, min, sec = "0"] = isoLocal;
+    const ms = Date.UTC(Number(y), Number(m) - 1, Number(d), Number(h), Number(min), Number(sec)) - 330 * 60000;
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  }
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+}
+
+function cpcbPollutantKey(value) {
+  const key = String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (key.includes("pm25") || key === "pm2") return "pm25";
+  if (key.includes("pm10")) return "pm10";
+  if (key.includes("no2") || key.includes("nitrogendioxide")) return "no2";
+  if (key.includes("so2") || key.includes("sulphurdioxide") || key.includes("sulfurdioxide")) return "so2";
+  if (key === "co" || key.includes("carbonmonoxide")) return "co";
+  if (key === "o3" || key.includes("ozone")) return "o3";
+  if (key === "nh3" || key.includes("ammonia")) return "nh3";
+  return null;
+}
+
+/**
+ * Normalize the CPCB-hosted public feed. The feed contains the latest hour only;
+ * a stale or missing value is retained as status metadata, never relabelled live.
+ */
+export function normalizeCpcbLiveFeed(payload, nowMs = Date.now()) {
+  if (!payload || typeof payload !== "object" || !Array.isArray(payload.country)) {
+    throw new Error("CPCB live feed returned an unexpected payload.");
+  }
+  const rows = [];
+  for (const state of payload.country) {
+    for (const city of state?.citiesInState || []) {
+      for (const station of city?.stationsInCity || []) {
+        const rawId = String(station?.siteId || station?.id || "").trim();
+        if (!rawId) continue;
+        const id = rawId.startsWith("site_") ? rawId : "site_" + rawId;
+        const lastUpdate = String(station.lastUpdate || "").trim();
+        const observedAt = parseCpcbTimestamp(lastUpdate);
+        const ageMs = observedAt ? nowMs - Date.parse(observedAt) : null;
+        const aqi = parseCpcbNumber(station.airQualityIndexValue) ??
+          parseCpcbNumber(station.airQualityIndex?.value) ??
+          parseCpcbNumber(station.airQualityIndex?.Value) ??
+          parseCpcbNumber(station.avg);
+        const pollutants = {};
+        for (const metric of station.pollutants || []) {
+          const key = cpcbPollutantKey(metric.indexId || metric.name);
+          const value = parseCpcbNumber(metric.avg);
+          if (key && value !== null) pollutants[key] = value;
+        }
+        const fresh = aqi !== null && observedAt !== null &&
+          ageMs >= -10 * 60 * 1000 && ageMs <= CPCB_FRESHNESS_MS;
+        rows.push({
+          id,
+          name: String(station.stationName || station.name || id),
+          city: String(city.cityId || city.cityName || ""),
+          state: String(state.stateId || ""),
+          lat: parseCpcbNumber(station.latitude),
+          lon: parseCpcbNumber(station.longitude),
+          aqi,
+          category: aqi === null ? "Unavailable" : aqiCategory(aqi),
+          prominent: station.prominentParameter || station.prominent || null,
+          pollutants,
+          observed_at: observedAt,
+          last_update_raw: lastUpdate || null,
+          freshness: fresh ? "fresh" : (aqi !== null ? "delayed" : "no_reading"),
+          reading_state: aqi === null ? "no_reading" : (fresh ? "reading" : "delayed"),
+          source: "CPCB public live station feed",
+          data_kind: "cpcb_observed",
+        });
+      }
+    }
+  }
+  return rows;
+}
+
+async function getCpcbLiveFeed() {
+  if (cpcbFeedCache && Date.now() - cpcbFeedCache.ts < 120000) return cpcbFeedCache.promise;
+  const promise = (async () => {
+    const payload = await fetchJson(CPCB_LIVE_FEED_URL, {
+      retries: 2, timeoutMs: 15000,
+      headers: {
+        referer: "https://app.cpcbccr.com/",
+        cookie: "ccr_public=A",
+      },
+    });
+    const rows = normalizeCpcbLiveFeed(payload);
+    if (!rows.length) throw new Error("CPCB live feed contained no station records.");
+    return rows;
+  })();
+  cpcbFeedCache = { ts: Date.now(), promise };
+  try { return await promise; }
+  catch (error) { cpcbFeedCache = null; throw error; }
+}
+
+export function selectCpcbObservation(rows, { stationId = null, lat = null, lon = null, maxDistanceKm = 50 } = {}) {
+  if (stationId) return rows.find(row => row.id === stationId) || null;
+  if (!isValidCoords(Number(lat), Number(lon))) return null;
+  const candidates = rows.filter(row => Number.isFinite(row.lat) && Number.isFinite(row.lon))
+    .map(row => ({ ...row, distance_km: Math.round(haversineKm(Number(lat), Number(lon), row.lat, row.lon) * 100) / 100 }))
+    .filter(row => row.distance_km <= maxDistanceKm)
+    .sort((a, b) => a.distance_km - b.distance_km);
+  return candidates[0] || null;
+}
+
+function attachCpcbObservation(weather, observation) {
+  weather.cpcbObservation = observation ? {
+    station_id: observation.id, station_name: observation.name, city: observation.city, state: observation.state,
+    aqi: observation.aqi, category: observation.category, observed_at: observation.observed_at,
+    freshness: observation.freshness, reading_state: observation.reading_state,
+    distance_km: observation.distance_km ?? 0, source: observation.source,
+  } : null;
+  if (!observation || observation.freshness !== "fresh" || observation.aqi === null) {
+    if (weather.airQuality) {
+      weather.airQuality.data_kind = "live_modelled";
+      weather.airQuality.source = "CAMS atmospheric model via Open-Meteo";
+      weather.airQuality.fallback_reason = observation
+        ? "The nearest CPCB reading is delayed or unavailable."
+        : "No matching current CPCB station reading was available.";
+    }
+    return weather;
+  }
+  const cam = weather.airQuality || {};
+  const now = { pm25: null, pm10: null, no2: null, so2: null, co: null, o3: null, nh3: null, ...observation.pollutants };
+  weather.airQuality = {
+    ...cam,
+    aqi: observation.aqi,
+    category: observation.category,
+    prominent: observation.prominent,
+    now,
+    updated: observation.observed_at,
+    source: observation.source,
+    data_kind: "cpcb_observed",
+    observation_station: {
+      id: observation.id, name: observation.name, city: observation.city,
+      state: observation.state, distance_km: observation.distance_km ?? 0,
+    },
+    forecast_source: cam.forecast?.length ? "Open-Meteo CAMS atmospheric model" : null,
+    history_source: cam.history?.length ? "Open-Meteo CAMS atmospheric model" : null,
+    forecast: cam.forecast || [],
+    history: cam.history || [],
+  };
+  weather.airQualityError = null;
+  weather.source = "Open-Meteo weather + CPCB measured AQI; CAMS used for forecast inputs";
+  return weather;
 }
 
 export function nearestStations(stations, lat, lon, k = 5) {
@@ -594,7 +767,8 @@ export default {
       }
 
       if (url.pathname === "/api/environment") {
-        // Unified live environment endpoint: weather + CPCB AQI at a station or coordinates.
+        // Current AQI prefers a fresh CPCB monitor observation. CAMS remains a clearly
+        // labelled fallback and supplies the gridded forecast when available.
         const stationId = url.searchParams.get("station");
         let lat = url.searchParams.get("latitude") !== null ? Number(url.searchParams.get("latitude")) : null;
         let lon = url.searchParams.get("longitude") !== null ? Number(url.searchParams.get("longitude")) : null;
@@ -607,7 +781,7 @@ export default {
           if (station.lat !== null && station.lon !== null) { lat = station.lat; lon = station.lon; }
         }
         if (!isValidCoords(lat, lon)) return json({ error: "Provide a station id or valid latitude and longitude." }, 400);
-        const key = station ? `station:${station.id}` : `coords:${lat.toFixed(3)},${lon.toFixed(3)}`;
+        const key = station ? "station:" + station.id : "coords:" + lat.toFixed(3) + "," + lon.toFixed(3);
         const cache = caches.default;
         const cacheKey = new Request(new URL("/api/environment?key=" + encodeURIComponent(key), url.origin));
         const cached = await cache.match(cacheKey);
@@ -616,11 +790,19 @@ export default {
           const weather = await getWeather({ city: null, latitude: lat, longitude: lon });
           if (!weather) return json({ error: "Location not found." }, 404);
           if (station) weather.location.name = station.name.split(" - ")[0] + " area";
+          let cpcbObservation = null;
+          try {
+            const feed = await getCpcbLiveFeed();
+            cpcbObservation = selectCpcbObservation(feed, { stationId: station?.id || null, lat, lon });
+          } catch (error) {
+            console.warn("CPCB live feed unavailable; using labelled CAMS fallback", error?.message || error);
+          }
+          attachCpcbObservation(weather, cpcbObservation);
           const out = {
             ...weather,
             station: station ? { id: station.id, name: station.name, city: station.city, state: station.state, operator: station.operator, lat: station.lat, lon: station.lon } : null,
           };
-          const output = json(out, 200, { "cache-control": "public, max-age=300, s-maxage=600" });
+          const output = json(out, 200, { "cache-control": "public, max-age=180, s-maxage=300" });
           const put = cache.put(cacheKey, output.clone());
           if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
           return output;
@@ -670,74 +852,54 @@ export default {
       }
 
       if (url.pathname === "/api/stations/live") {
-        // Live CAMS-derived AQI for the located station directory. The static CPCB
-        // archive remains separate and is never used as a fallback for live values.
-        const cache = caches.default;
-        const cacheKey = new Request(new URL("/api/stations/live", url.origin));
-        const cached = await cache.match(cacheKey);
-        if (cached) return new Response(cached.body, cached);
+        // CPCB-only station observations. Offline, delayed and missing readings remain
+        // explicit; this endpoint never substitutes CAMS values for a monitor reading.
         try {
-          const directory = await loadAssetJson(env, "/data/stations.json");
-          const located = directory.stations.filter(s =>
-            s.lat !== null && s.lon !== null &&
-            Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon))
-          );
-          const liveById = new Map();
-          const batchSize = 120;
-          const now = currentIstHour();
-          const batches = [];
-          for (let i = 0; i < located.length; i += batchSize) batches.push(located.slice(i, i + batchSize));
-          // Keep upstream request concurrency at one. Bursting many multi-location
-          // requests at once can trigger Open-Meteo 429 responses on the free API.
-          for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
-            const batch = batches[batchIndex];
-            const airUrl = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
-            airUrl.search = new URLSearchParams({
-              latitude: batch.map(s => String(s.lat)).join(","),
-              longitude: batch.map(s => String(s.lon)).join(","),
-              hourly: POLLUTANTS.map(p => p.api).join(","),
-              past_days: "1", forecast_days: "1", timezone: "Asia/Kolkata",
-            });
-            const payload = await fetchJson(airUrl, { retries: 3, timeoutMs: 20000 });
-            const responses = Array.isArray(payload) ? payload : [payload];
-            batch.forEach((station, i) => {
-              const series = buildCpcbSeries(responses[i]?.hourly);
-              let latest = null;
-              for (const point of series) {
-                if (point.time <= now && point.aqi !== null) latest = point;
-              }
-              if (!latest) return;
-              liveById.set(station.id, {
-                aqi: latest.aqi, category: latest.category, prominent: latest.prominent,
-                pm25: latest.raw?.pm25 ?? null, pm10: latest.raw?.pm10 ?? null,
-                ts: latest.time, source: "CAMS via Open-Meteo; CPCB rolling-average and pollutant-coverage rules",
-                data_kind: "live_modelled",
-              });
-            });
-            if (batchIndex < batches.length - 1) await wait(500);
-          }
-          const stations = directory.stations.map(station => ({
-            ...station, latest: liveById.get(station.id) || null,
-          }));
+          const [directory, feed] = await Promise.all([
+            loadAssetJson(env, "/data/stations.json"),
+            getCpcbLiveFeed(),
+          ]);
+          const liveById = new Map(feed.map(row => [row.id, row]));
+          const stations = directory.stations.map(station => {
+            const observation = liveById.get(station.id) || null;
+            if (!observation) return { ...station, latest: null };
+            return {
+              ...station,
+              latest: {
+                aqi: observation.aqi,
+                category: observation.category,
+                prominent: observation.prominent,
+                pm25: observation.pollutants.pm25 ?? null,
+                pm10: observation.pollutants.pm10 ?? null,
+                ts: observation.observed_at,
+                source: observation.source,
+                data_kind: observation.data_kind,
+                freshness: observation.freshness,
+                reading_state: observation.reading_state,
+              },
+            };
+          });
           const fetchedAt = new Date().toISOString();
           let persistence = { persisted: false, reason: "D1 binding is not configured" };
           try { persistence = await persistLiveStations(env.ATMOSYN_DB, stations, fetchedAt); }
           catch (error) {
-            console.error("D1 live station persistence failed", error && error.stack || error);
+            console.error("D1 CPCB station persistence failed", error && error.stack || error);
             persistence = { persisted: false, reason: "D1 write failed" };
           }
+          const observedCount = stations.filter(s => s.latest && s.latest.aqi !== null).length;
+          const freshCount = stations.filter(s => s.latest && s.latest.freshness === "fresh").length;
           const output = json({
-            count: stations.length, live_count: liveById.size,
-            fetched_at: fetchedAt, persistence, data_kind: "live_modelled",
-            source: "CAMS atmospheric model via Open-Meteo; values are grid estimates, not CPCB monitor observations",
+            count: stations.length, live_count: freshCount, observed_count: observedCount,
+            fetched_at: fetchedAt, persistence, data_kind: "cpcb_observed",
+            source: "CPCB public live station feed; station monitor observations only",
             stations,
-          }, 200, { "cache-control": "public, max-age=300, s-maxage=600" });
-          const put = cache.put(cacheKey, output.clone());
+          }, 200, { "cache-control": "public, max-age=180, s-maxage=300" });
+          const put = caches.default.put(new Request(new URL("/api/stations/live", url.origin)), output.clone());
           if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
           return output;
         } catch (error) {
-          console.error("Live station map error", error && error.stack || error);
-          return json({ error: "Live station estimates are temporarily unavailable. The static CPCB archive is not substituted for live data." }, 502);
+          console.error("CPCB live station feed error", error && error.stack || error);
+          return json({ error: "CPCB live station observations are temporarily unavailable. CAMS estimates are not substituted in the CPCB station feed." }, 502);
         }
       }
 
@@ -750,7 +912,7 @@ export default {
           "SELECT station_id, observed_at, fetched_at, aqi, pm25, pm10, prominent, source FROM station_live_observations WHERE station_id = ? ORDER BY observed_at DESC LIMIT ?"
         ).bind(stationId, limit).all();
         return json({ station_id: stationId, count: result.results?.length || 0,
-          observations: (result.results || []).reverse(), data_kind: "live_modelled_history" },
+          observations: (result.results || []).reverse(), data_kind: "cpcb_observed_history" },
           200, { "cache-control": "no-store" });
       }
 
