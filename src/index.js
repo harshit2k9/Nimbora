@@ -914,7 +914,7 @@ export default {
           "SELECT station_id, observed_at, fetched_at, aqi, pm25, pm10, prominent, source FROM station_live_observations WHERE station_id = ? ORDER BY observed_at DESC LIMIT ?"
         ).bind(stationId, limit).all();
         return json({ station_id: stationId, count: result.results?.length || 0,
-          observations: (result.results || []).reverse(), data_kind: "live_modelled_history" },
+          observations: (result.results || []).reverse(), data_kind: "cpcb_observed_history" },
           200, { "cache-control": "no-store" });
       }
 
