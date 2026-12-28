@@ -28,6 +28,10 @@ The Worker ports the CPCB sub-index method (`computeAqi`, `subIndex`, `rollingMe
 
 This logic is covered by unit tests (`tests/node/worker.test.mjs`) and checked against live API responses in `scripts/check_api.mjs`.
 
+## Live collection and retention
+
+The Worker persists eligible station-level CAMS-derived AQI, PM2.5 and PM10 estimates into Cloudflare D1 on a live national-map cache miss. A Cloudflare Cron Trigger requests collection every three hours. Rows are idempotent by `(station_id, observed_at)`; repeated collection updates the fetch timestamp rather than creating duplicates. The `/api/stations/history` endpoint exposes this live model-estimate history separately from CPCB observations.
+
 ## Data contracts
 
 ### Identifiers

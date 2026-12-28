@@ -96,6 +96,12 @@ curl "http://127.0.0.1:8787/api/stations/nearest?latitude=28.6139&longitude=77.2
 ```
 
 
+## Persisted live station history
+
+### `GET /api/stations/history?station=<id>&limit=<n>`
+
+Reads timestamped CAMS-derived station estimates collected by the Worker and stored in Cloudflare D1. `limit` defaults to 168 and is clamped to 1–720 observations. A 503 response means the D1 binding has not been configured. These are gridded model estimates, not official CPCB monitor readings.
+
 ## Live national station map
 
 ### `GET /api/stations/live`

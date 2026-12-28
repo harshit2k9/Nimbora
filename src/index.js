@@ -496,6 +496,29 @@ async function computeLiveForecast(env, station, target) {
 // ---------------------------------------------------------------------------
 // Worker entry
 // ---------------------------------------------------------------------------
+async function persistLiveStations(db, stations, fetchedAt) {
+  if (!db) return { persisted: false, reason: "D1 binding is not configured" };
+  const rows = stations.filter(s => s.latest && s.latest.ts).map(s => ({
+    station_id: s.id, observed_at: s.latest.ts, fetched_at: fetchedAt,
+    aqi: s.latest.aqi, pm25: s.latest.pm25, pm10: s.latest.pm10,
+    prominent: s.latest.prominent, source: s.latest.source,
+  }));
+  const statements = [];
+  for (let i = 0; i < rows.length; i += 12) {
+    const chunk = rows.slice(i, i + 12);
+    const values = chunk.map(() => "(?, ?, ?, ?, ?, ?, ?, ?)").join(", ");
+    const bindings = chunk.flatMap(r => [r.station_id, r.observed_at, r.fetched_at, r.aqi, r.pm25, r.pm10, r.prominent, r.source]);
+    statements.push(db.prepare(`INSERT INTO station_live_observations
+      (station_id, observed_at, fetched_at, aqi, pm25, pm10, prominent, source)
+      VALUES ${values}
+      ON CONFLICT(station_id, observed_at) DO UPDATE SET
+      fetched_at=excluded.fetched_at, aqi=excluded.aqi, pm25=excluded.pm25,
+      pm10=excluded.pm10, prominent=excluded.prominent, source=excluded.source`).bind(...bindings));
+  }
+  if (statements.length) await db.batch(statements);
+  return { persisted: true, rows: rows.length };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -696,9 +719,16 @@ export default {
           const stations = directory.stations.map(station => ({
             ...station, latest: liveById.get(station.id) || null,
           }));
+          const fetchedAt = new Date().toISOString();
+          let persistence = { persisted: false, reason: "D1 binding is not configured" };
+          try { persistence = await persistLiveStations(env.ATMOSYN_DB, stations, fetchedAt); }
+          catch (error) {
+            console.error("D1 live station persistence failed", error && error.stack || error);
+            persistence = { persisted: false, reason: "D1 write failed" };
+          }
           const output = json({
             count: stations.length, live_count: liveById.size,
-            fetched_at: new Date().toISOString(), data_kind: "live_modelled",
+            fetched_at: fetchedAt, persistence, data_kind: "live_modelled",
             source: "CAMS atmospheric model via Open-Meteo; values are grid estimates, not CPCB monitor observations",
             stations,
           }, 200, { "cache-control": "public, max-age=300, s-maxage=600" });
@@ -709,6 +739,19 @@ export default {
           console.error("Live station map error", error && error.stack || error);
           return json({ error: "Live station estimates are temporarily unavailable. The static CPCB archive is not substituted for live data." }, 502);
         }
+      }
+
+      if (url.pathname === "/api/stations/history") {
+        if (!env.ATMOSYN_DB) return json({ error: "Live history storage is not configured yet." }, 503);
+        const stationId = url.searchParams.get("station");
+        if (!isValidStationId(stationId)) return json({ error: "Provide a valid station id." }, 400);
+        const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 168, 1), 720);
+        const result = await env.ATMOSYN_DB.prepare(
+          "SELECT station_id, observed_at, fetched_at, aqi, pm25, pm10, prominent, source FROM station_live_observations WHERE station_id = ? ORDER BY observed_at DESC LIMIT ?"
+        ).bind(stationId, limit).all();
+        return json({ station_id: stationId, count: result.results?.length || 0,
+          observations: (result.results || []).reverse(), data_kind: "live_modelled_history" },
+          200, { "cache-control": "no-store" });
       }
 
       if (url.pathname === "/api/stations") {
@@ -800,5 +843,19 @@ export default {
       console.error("AtmoSyn API error", url.pathname, error && error.stack || error);
       return json({ error: "The service is temporarily unavailable. Please try again shortly." }, 502);
     }
+  },
+
+  async scheduled(controller, env, ctx) {
+    const base = (env.ATMOSYN_BASE_URL || "https://atmosyn.harshit2k9.workers.dev").replace(/\/$/, "");
+    const task = fetch(`${base}/api/stations/live`, {
+      headers: { "user-agent": "AtmoSyn scheduled live-data collector" },
+    }).then(async response => {
+      if (!response.ok) throw new Error(`Scheduled live collection failed: HTTP ${response.status}`);
+      const payload = await response.json();
+      console.log("AtmoSyn scheduled live collection", {
+        fetched_at: payload.fetched_at, live_count: payload.live_count, persistence: payload.persistence,
+      });
+    });
+    ctx.waitUntil(task);
   },
 };
