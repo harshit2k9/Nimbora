@@ -100,11 +100,11 @@ export async function render(root, ctx) {
 
         <section class="section">
           <div class="card">
-            <div class="card-title"><h3>How a forecast is generated</h3><span class="badge forecast">XGBOOST SAVED MODEL</span></div>
+            <div class="card-title"><h3>How a forecast is generated</h3><span class="badge live">XGBOOST · LIVE INFERENCE</span></div>
             <div class="grid cols-3">
               <div>
                 <h4>1 · Inputs at the origin</h4>
-                <p class="small muted">The latest observed hourly row for the station (${C.esc(C.fmtDateTime(ctx.latest[station.id]?.ts))} IST for ${C.esc(station.name.split(" - ")[0])}): 62 causal features — AQI lags, differences and rolling statistics; PM2.5, PM10, NO₂, SO₂, CO, O₃ and NH₃ levels and rolling means; station weather (temperature, humidity, wind, rainfall); calendar cycles; station coordinates.</p>
+                <p class="small muted">The current IST hour at ${C.esc(station.name.split(" - ")[0])}: the Worker fetches the past 5 days of live Open-Meteo hourly data and builds 62 causal features — AQI lags, differences and rolling statistics (from CAMS pollutants converted to CPCB AQI); PM2.5, PM10, NO₂, SO₂, CO, O₃ and NH₃ levels and rolling means; station weather (temperature, humidity, wind, rainfall); calendar cycles; station coordinates. The saved XGBoost trees then run at request time.</p>
               </div>
               <div>
                 <h4>2 · Which inputs matter</h4>
@@ -112,7 +112,7 @@ export async function render(root, ctx) {
               </div>
               <div>
                 <h4>3 · Prediction with uncertainty</h4>
-                <p class="small muted">Each horizon has its own model. The predicted value is the ensemble output; the 90% error range is the prediction ± the 90th percentile of absolute errors on the 2025 validation year. For ${C.esc(station.name.split(" - ")[0])}, the saved latest forecast for ${C.esc(station.name.split(" - ")[0])} gives +${state.horizon} h ${C.esc(targetLabel)}: <span id="exStationFc" class="muted">loading…</span>.</p>
+                <p class="small muted">Each horizon has its own model. The predicted value is the ensemble output; the 90% error range is the prediction ± the 90th percentile of absolute errors on the 2025 validation year. For ${C.esc(station.name.split(" - ")[0])}, the live forecast gives +${state.horizon} h ${C.esc(targetLabel)}: <span id="exStationFc" class="muted">loading…</span>.</p>
               </div>
             </div>
             <p class="tiny muted" style="margin:8px 0 0">An input with high gain share is used frequently to split trees. This does not establish physical causation. For per-prediction attribution, no SHAP values are computed by this project.</p>
@@ -252,7 +252,7 @@ export async function render(root, ctx) {
             <h3>Model card summary &amp; hyperparameter selection</h3>
             <p class="small"><strong>Data period:</strong> ${C.esc(summary.splits?.train_start || "2023")} to ${C.esc(summary.splits?.test_end || "2026")} IST · <strong>Split:</strong> train 2023–2024, validation 2025, test 2026 · <strong>Features:</strong> ${C.num((summary.features || []).length, 0)} in ${Object.keys(summary.feature_groups || {}).length} groups (${C.esc(Object.keys(summary.feature_groups || {}).join(", "))}).</p>
             ${hs.length ? C.tableHtml(["Config", "Depth", "LR", "Min child", "Val MAE", "Best iter"], hs.map(r => [C.esc(r.config), C.num(r.max_depth, 0), C.num(r.learning_rate, 2), C.num(r.min_child_weight, 0), C.num(r.val_mae, 4), C.num(r.best_iteration, 0)]), { numeric: [1, 2, 3, 4, 5] }) : ""}
-            <p class="tiny muted" style="margin:6px 0 0">Saved artefacts: <code>models/forecasting/aqi/exp_temporal/xgb_h*.json</code> and <code>models/forecasting/pm25/exp_temporal/xgb_h*.json</code>, with metadata (features, best iterations, 2025 q90 error). The AtmoSyn API serves forecasts produced from these saved models; model validation against the original Nimbora implementation is recorded in <code>reports/atmosyn_model_validation.json</code>.</p>
+            <p class="tiny muted" style="margin:6px 0 0">Saved artefacts: <code>models/forecasting/aqi/exp_temporal/xgb_h*.json</code> and <code>models/forecasting/pm25/exp_temporal/xgb_h*.json</code>, with metadata (features, best iterations, 2025 q90 error). The AtmoSyn Worker evaluates these saved trees live at request time on live Open-Meteo inputs; the tree export is validated against the original Python Nimbora predictions by <code>tests/node/live_model.test.mjs</code>, and snapshot model validation is recorded in <code>reports/atmosyn_model_validation.json</code>.</p>
           </div>
         </section>
 
@@ -264,7 +264,7 @@ export async function render(root, ctx) {
             <li>Geographic holdouts test transfer to unseen stations/cities, but all stations belong to the same national CPCB network and methodology.</li>
             <li>Anomaly labels are not ground truth; the detector is evaluated against a rule-based heuristic reference.</li>
             <li>Forecasts are statistical associations; they do not attribute pollution to specific sources. Gain importance is not causation and is not SHAP.</li>
-            <li>Saved-model forecasts use the latest observed inputs in the CPCB snapshot; live CAMS API forecasts cover real-time conditions.</li>
+            <li>XGBoost forecasts are evaluated live at request time from Open-Meteo CAMS air-quality and weather inputs (past 5 days). The models were trained on CPCB station observations, so live CAMS inputs are an approximation of station observations; the live CAMS API forecast runs alongside as a separate live prediction.</li>
           </ul>
         </details>`;
 
@@ -273,7 +273,7 @@ export async function render(root, ctx) {
         const slot = body.querySelector("#exStationFc");
         if (!slot) return;
         const v = f.horizons_data?.[String(state.horizon)];
-        slot.textContent = `${C.num(v?.[0], 2)} (90% range ${C.num(v?.[1], 0)}–${C.num(v?.[2], 0)}) from inputs at ${C.fmtDateTime(f.origin)} IST${state.target === "aqi" ? " · " + C.aqiCategory(v?.[0]) : " µg/m³"}`;
+        slot.textContent = `${C.num(v?.[0], 2)} (90% range ${C.num(v?.[1], 0)}–${C.num(v?.[2], 0)}) from live inputs at ${C.fmtDateTime(f.origin)} IST${f.mode === "live" ? " · live inference" : ""}${state.target === "aqi" ? " · " + C.aqiCategory(v?.[0]) : " µg/m³"}`;
         slot.classList.remove("muted");
       }).catch(() => { const slot = body.querySelector("#exStationFc"); if (slot) slot.textContent = "unavailable"; });
 

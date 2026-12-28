@@ -27,8 +27,8 @@ Runtime environment variables: **none** are required. Open-Meteo APIs are free a
 ## Workflow steps
 
 1. **node-tests** (every push/PR): `npm ci`, `npm test`, start local Wrangler on port 8787, run 30 checks in `scripts/check_api.mjs`, stop Wrangler.
-2. **python-tests** (every push/PR): Python 3.12, `pip install -r requirements.txt`, `PYTHONPATH=src pytest -q`.
-3. **deploy** (push to `main` only, after both test jobs pass): secret check → `cloudflare/wrangler-action@v3` with `command: deploy` → verify with `curl /api/health`, home page contains "AtmoSyn", and `scripts/check_api.mjs` against `steps.deploy.outputs.deployment-url`.
+2. **python-tests** (every push/PR): Python 3.12, `pip install -r requirements.txt`, `PYTHONPATH=src pytest -q` (and the existing `.github/workflows/ci.yml` Python job remains).
+3. **deploy** (push to `main` only, after both test jobs pass): secret check → `cloudflare/wrangler-action@v3` with `command: deploy` → verify with `curl /api/health`, home page contains "AtmoSyn", and 37 API checks in `scripts/check_api.mjs` (including live forecast inference checks) against `steps.deploy.outputs.deployment-url`.
 
 Deployment failures are visible in the Actions run and block the verify step.
 
@@ -46,13 +46,15 @@ ATMOSYN_URL=http://127.0.0.1:8787 node scripts/check_api.mjs
 npm run deploy                               # after npx wrangler login, or with CLOUDFLARE_API_TOKEN/CLOUDFLARE_ACCOUNT_ID exported
 ```
 
-To refresh forecast/history/anomaly data after the Python pipeline or models change:
+The live forecast model binaries in `public/data/live_models/` are committed assets. To refresh snapshot data or live models after the Python pipeline or models change:
 
 ```bash
-python scripts/export_atmosyn_data.py
+python scripts/export_atmosyn_data.py     # snapshot data, history, anomalies, metrics
+python scripts/export_live_models.py      # live model binaries + validation fixture
+python scripts/make_live_feature_fixture.py  # only if the feature formula changes
 ```
 
-This requires the Python dependencies, `data/processed/` panel/app tables and saved `models/` artefacts. The regenerated `public/data/` is committed so Cloudflare serves it.
+This requires the Python dependencies, `data/processed/` panel/app tables and saved `models/` artefacts. Live forecast requests call Open-Meteo at runtime (edge cache 5–10 minutes); no extra environment variables or paid services are needed. Free Workers plan has 10 ms CPU per request; a live forecast uses about 7.5 ms (AQI) / 2.4 ms (PM2.5) CPU once the model is loaded, so edge cache hits and isolate caching keep normal traffic within the free limit. Verify CPU on the first production request; a Workers Paid plan ($5/month) is optional if traffic or CPU needs grow.
 
 ## Existing Streamlit deployment (preserved)
 

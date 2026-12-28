@@ -1,6 +1,6 @@
 # AtmoSyn ML models and evaluation
 
-AtmoSyn does not train new models and does not replace the Nimbora pipeline. The trained artefacts in `models/` remain the source of truth; `scripts/export_atmosyn_data.py` runs batch inference with those saved models and writes the web data. The Python package keeps the name `nimbora` for reproducibility.
+AtmoSyn does not train new models and does not replace the Nimbora pipeline. The trained artefacts in `models/` remain the source of truth. The saved temporal XGBoost trees are exported to compact binaries (`scripts/export_live_models.py`) and **evaluated live inside the Cloudflare Worker at request time** on live Open-Meteo inputs. `scripts/export_atmosyn_data.py` also runs snapshot batch inference for research comparison and validation. The Python package keeps the name `nimbora` for reproducibility.
 
 ## Forecasting models
 
@@ -10,12 +10,12 @@ AtmoSyn does not train new models and does not replace the Nimbora pipeline. The
 - **Features:** 62 leakage-safe causal features per station-hour (lags, rolling statistics, calendar/time, weather and pollutant inputs). Feature engineering is unchanged from Nimbora.
 - **Splits:** chronological — train 2023–2024, validation 2025, test 2026-01-01 to 2026-11-30 — with an h-hour embargo so no target crosses a split boundary. Geographic holdouts: 70 unseen stations and 36 stations in 20 unseen cities (seed 42).
 - **Uncertainty range:** 90% range = prediction ± the 90th percentile of absolute errors on the 2025 validation year. Evaluated on the test year by coverage, interval width and Winkler score.
-- **Inference in AtmoSyn:** `NimboraForecaster` and `latest_feature_row` load the saved model artefacts and produce forecasts at export time from the latest observed feature row (origin 30 Nov 2026, 23:00 IST). The Worker serves these values via `/api/forecast`.
+- **Live inference in AtmoSyn:** `/api/forecast` fetches the past 5 days of live Open-Meteo hourly CAMS pollutants (converted to CPCB AQI) and weather for the station coordinates, builds the 62 causal features for the current IST hour in `src/live_model.js`, and evaluates the exact saved XGBoost trees (up to each model's best_iteration) in the Worker. The 90% range is the prediction ± the saved 2025 validation q90. Node CPU time for all five horizons is about 7.5 ms (AQI) and 2.4 ms (PM2.5). Responses are edge-cached up to 15 minutes. The batch snapshot endpoint `/api/forecast/snapshot` remains for research comparison (origin 30 Nov 2026, 23:00 IST).
 
 ### Migration validation
-`scripts/export_atmosyn_data.py` compares each exported forecast with a fresh call to the original `NimboraForecaster` / `latest_feature_row` on the same inputs. Result (`reports/atmosyn_model_validation.json`): `status: ok`, max absolute difference 0.00495 for AQI and 0.00494 for PM2.5 (JSON rounding only). No accuracy is lost in migration.
+`scripts/export_atmosyn_data.py` compares each snapshot forecast with a fresh call to the original `NimboraForecaster` / `latest_feature_row` on the same inputs. Result (`reports/atmosyn_model_validation.json`): `status: ok`, max absolute difference 0.00495 for AQI and 0.00494 for PM2.5 (JSON rounding only).
 
-The saved model files (~66 MB of JSON) stay in the Python repository; they are not loaded into the Worker.
+For live inference, `scripts/export_live_models.py` validates the ASM1 traversal against `xgboost` predictions, and `scripts/make_live_feature_fixture.py` + `tests/node/live_model.test.mjs` validate the JS feature builder against `build_station_features` on a synthetic 140-hour panel with missing values. The original model JSON files stay in the Python repository; only the compact binaries (9.5 MB total) are served as Worker assets.
 
 ## Anomaly detection
 
@@ -45,7 +45,7 @@ Full methodology, tables and the research paper remain in `docs/methodology.md`,
 
 ## Known ML limitations
 
-- Forecasts are from the 30 Nov 2026 snapshot origin, not a live retrained model. They are clearly labelled "model forecast" with the origin time and freshness relative to the dataset clock.
+- Live forecasts are not retrained: they apply the saved models (trained on CPCB station observations) to live Open-Meteo CAMS air-quality and weather inputs. CAMS-derived AQI and weather are approximations of the station observations used in training. The UI labels these as live model estimates, not official CPCB readings. The batch snapshot forecast remains available at `/api/forecast/snapshot`.
 - Station-level forecasts do not represent street-level exposure.
 - Live CAMS values are modelled estimates converted to CPCB AQI, not official monitor observations.
 - The heuristic anomaly reference is not ground-truth incident data.

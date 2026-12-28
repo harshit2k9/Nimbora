@@ -469,14 +469,14 @@ export async function render(root, ctx) {
       try {
         const res = await api.nearestStations(ex.nearLat, ex.nearLon, 5);
         const rows = [];
-        for (const s of res.results) {
-          let f24 = null;
-          try { const f = await api.forecast(s.id, "aqi"); f24 = f.horizons_data?.["24"]?.[0] ?? null; } catch { /* no forecast */ }
+        const forecasts = await Promise.all(res.results.map(s => api.forecast(s.id, "aqi").catch(() => null)));
+        res.results.forEach((s, i) => {
+          const f24 = forecasts[i]?.horizons_data?.["24"]?.[0] ?? null;
           rows.push([
             `<button class="btn small" type="button" data-near="${C.esc(s.id)}">${C.esc(s.name)}</button>`,
             C.esc(s.city), C.esc(s.state), C.num(s.distance_km, 1), C.num(s.latest?.aqi, 0), C.num(f24, 1),
           ]);
-        }
+        });
         body.innerHTML = C.tableHtml(["Station", "City", "State", "Distance (km)", "Latest AQI", "Forecast +24 h AQI"], rows, { numeric: [3, 4, 5] });
         body.querySelectorAll("[data-near]").forEach(btn => btn.addEventListener("click", () => {
           ex.selected = btn.dataset.near;

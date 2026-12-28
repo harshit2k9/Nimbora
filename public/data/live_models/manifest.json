@@ -1,0 +1,16 @@
+{
+  "format": "ASM1",
+  "source": "saved Nimbora temporal XGBoost models, exp_temporal",
+  "targets": [
+    "aqi",
+    "pm25"
+  ],
+  "horizons": [
+    1,
+    3,
+    6,
+    12,
+    24
+  ],
+  "note": "Live inference models for the AtmoSyn Worker. Exact trees up to each model's best_iteration."
+}

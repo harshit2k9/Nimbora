@@ -28,14 +28,14 @@ Status values: **Done (tested)** = implemented and checked by unit tests, API in
 | Live 24-hour AQI outlook | Nimbora | History + next-24 h forecast from `/api/environment` with live chart | Done (tested) |
 | Major cities live AQI map and rankings | Nimbora | `/api/major-cities` (30 cities) + Leaflet map | Done (tested) |
 | Plan My Day (cleaner time finder) | Nimbora | Live forecast cleaner-window finder for chosen duration/start | Done (tested) |
-| Safer-Time Planner | Nimbora | Station forecast-based activity window planner in Forecasting | Done (tested) |
+| Safer-Time Planner | Nimbora | Live XGBoost forecast-based activity window planner in Forecasting | Done (tested) |
 | 350 monitoring stations, directory and latest state | Nimbora | Exported `stations.json`, `latest.json`; `/api/stations` | Done (tested) |
 | Station Explorer: search, inspect, map | Nimbora | Air Quality page explorer with search, map, trend, stats, daily table | Done (tested) |
 | Station comparison (up to 4 stations) | Nimbora | Compare checkboxes + table + chart | Done (tested) |
 | Nearest station finder (lat/lon) | Nimbora | `/api/stations/nearest` + explorer form | Done (tested) |
 | Station historical trend and daily summary | Nimbora | `/api/history?station=`; daily/weekly/monthly/hourly explorer chart | Done (tested) |
-| AQI forecasting: 1, 3, 6, 12, 24 h | Nimbora | Saved XGBoost batch inference; `/api/forecast?target=aqi`; table + chart + 90% range | Done (tested, model validation) |
-| PM2.5 forecasting: 1, 3, 6, 12, 24 h | Nimbora | Saved XGBoost batch inference; `/api/forecast?target=pm25` | Done (tested, model validation) |
+| AQI forecasting: 1, 3, 6, 12, 24 h | Nimbora | Saved XGBoost trees evaluated live in the Worker at request time on live Open-Meteo inputs; `/api/forecast?target=aqi`; table + chart + 90% range | Done (tested, live API + tree/feature validation) |
+| PM2.5 forecasting: 1, 3, 6, 12, 24 h | Nimbora | Saved XGBoost trees evaluated live in the Worker at request time on live Open-Meteo inputs; `/api/forecast?target=pm25` | Done (tested, live API + tree/feature validation) |
 | 90% error range | Nimbora | Bounds from 2025 validation error percentile, exported with each forecast | Done (tested) |
 | Model performance and evaluation metrics | Nimbora | `metrics.json`; Explainable AI page (MAE, coverage, interval width, geography, ablation, robustness) | Done (tested) |
 | Feature importance / explainability | Nimbora | Built-in XGBoost gain importance per target and horizon; `/api` static `explain.json`; Explainable AI page | Done (tested) |

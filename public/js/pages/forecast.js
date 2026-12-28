@@ -13,7 +13,7 @@ export async function render(root, ctx) {
       <div>
         <p class="eyebrow">Nimbora engine · model forecasting</p>
         <h1>Forecasting</h1>
-        <p class="subtitle">Two separate forecasts for <strong>${C.esc(station.name)}</strong>: a live 24-hour CAMS API air-quality forecast, and station-level AQI / PM2.5 forecasts at 1, 3, 6, 12 and 24 hours from the saved Nimbora XGBoost models. Predicted values are always separated from observations.</p>
+        <p class="subtitle">Two live forecasts for <strong>${C.esc(station.name)}</strong>: a live 24-hour CAMS API air-quality forecast, and station-level AQI / PM2.5 forecasts at 1, 3, 6, 12 and 24 hours. The saved Nimbora XGBoost trees run live in the Worker on the current Open-Meteo air-quality and weather inputs. Predicted values are always separated from observations.</p>
       </div>
       <div class="flex"><a class="btn small" href="#/explain">Model performance &amp; explainability →</a></div>
     </div>
@@ -37,7 +37,8 @@ export async function render(root, ctx) {
       const origin = fc.origin;
       const originHours = C.isoToHours(origin);
       const hVals = fc.horizons_data[String(state.horizon)];
-      const freshness = C.freshnessOf(origin, ctx.manifest.snapshot_time);
+      const isLive = fc.mode === "live";
+      const freshness = isLive ? "current" : C.freshnessOf(origin, ctx.manifest.snapshot_time);
       const latestObs = state.target === "aqi" ? fc.inputs?.aqi_last_obs : fc.inputs?.pm25;
       const iso = ctx.units;
 
@@ -74,7 +75,7 @@ export async function render(root, ctx) {
           <div class="field" style="max-width:190px"><label for="fcTarget">Target variable</label><select id="fcTarget"><option value="aqi"${state.target === "aqi" ? " selected" : ""}>AQI (CPCB)</option><option value="pm25"${state.target === "pm25" ? " selected" : ""}>PM2.5 (µg/m³)</option></select></div>
           <div class="field" style="max-width:190px"><label for="fcHorizon">Forecast horizon (hours)</label><select id="fcHorizon">${C.HORIZONS.map(h => `<option value="${h}"${h === state.horizon ? " selected" : ""}>+${h} hours</option>`).join("")}</select></div>
           <div class="field" style="max-width:330px"><label for="fcStation">Change station</label><select id="fcStation">${ctx.stations.slice().sort((a, b) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name)).map(s => `<option value="${C.esc(s.id)}"${s.id === station.id ? " selected" : ""}>${C.esc(s.name)} · ${C.esc(s.city)}</option>`).join("")}</select></div>
-          <span class="badge ${freshness === "current" ? "good" : freshness === "delayed" ? "forecast" : "danger"}">Input freshness (dataset clock): ${C.esc(freshness)}</span>
+          <span class="badge ${isLive ? "live" : "snapshot"}">${isLive ? "LIVE INPUTS · EVALUATED AT REQUEST" : "SNAPSHOT MODEL FORECAST"}</span>
         </div>
 
         <section class="section">
@@ -83,29 +84,28 @@ export async function render(root, ctx) {
         </section>
 
         <section class="section">
-          <div class="section-head"><h2>Station model forecast · ${C.esc(meta.label)}</h2><span class="badge forecast">XGBOOST SAVED MODEL</span></div>
+          <div class="section-head"><h2>Live station model forecast · ${C.esc(meta.label)}</h2><span class="badge live">XGBOOST · LIVE INFERENCE</span></div>
           <div class="card">
             <div class="grid cols-4">
-              <article class="card kpi pad-sm"><span class="k-label">Latest observed ${meta.label} at origin</span><span class="k-value">${C.num(latestObs, state.target === "aqi" ? 1 : 1)}</span><span class="k-sub">${C.esc(C.fmtDateTime(origin))} IST</span></article>
+              <article class="card kpi pad-sm"><span class="k-label">Live input ${state.target === "aqi" ? "AQI (CAMS-based)" : "PM2.5 (CAMS)"} at origin</span><span class="k-value">${C.num(latestObs, 1)}</span><span class="k-sub">${C.esc(C.fmtDateTime(origin))} IST</span></article>
               <article class="card kpi pad-sm"><span class="k-label">Predicted ${meta.label} (+${state.horizon} h)</span><span class="k-value">${C.num(hVals?.[0], 1)}</span><span class="k-sub">${state.target === "aqi" ? "CPCB AQI category: " + C.esc(C.aqiCategory(hVals?.[0])) : meta.unit}</span></article>
               <article class="card kpi pad-sm"><span class="k-label">90% error range</span><span class="k-value">${C.num(hVals?.[1], 0)} – ${C.num(hVals?.[2], 0)}</span><span class="k-sub">Prediction ± 90th percentile of 2025 validation absolute errors</span></article>
-              <article class="card kpi pad-sm"><span class="k-label">Model</span><span class="k-value" style="font-size:1.15rem">XGBoost · temporal v1.0</span><span class="k-sub">One model per horizon · trained 2023–24, validated 2025, tested 2026</span></article>
+              <article class="card kpi pad-sm"><span class="k-label">Model</span><span class="k-value" style="font-size:1.15rem">XGBoost · temporal</span><span class="k-sub">Saved trees run live in the Worker · trained 2023–24, validated 2025, tested 2026</span></article>
             </div>
-            <div class="note ${freshness === "current" ? "" : "warn"}" style="margin-top:10px">
-              <strong>Input data timestamp:</strong> ${C.esc(C.fmtDateTime(origin))} IST · <strong>Freshness relative to dataset clock (${C.esc(C.fmtDateTime(ctx.manifest.snapshot_time))} IST):</strong> ${C.esc(freshness)}
-              ${freshness !== "current" ? " · The forecast reflects the last valid observation; treat it with caution." : ""}
-              <br><span class="small">These forecasts are produced by the saved models from the latest observed feature row in the CPCB research snapshot (batch inference during data export, served by the AtmoSyn API). They do not update until the data export is refreshed. Use the live CAMS forecast above for real-time conditions.</span>
+            <div class="note ${isLive ? "" : "warn"}" style="margin-top:10px">
+              <strong>Live input timestamp:</strong> ${C.esc(C.fmtDateTime(origin))} IST · <strong>Mode:</strong> ${isLive ? "live inference at request time (edge cache up to 15 minutes)" : "research snapshot forecast"}
+              <br><span class="small">${isLive ? "Inputs: Open-Meteo CAMS hourly pollutants for the past 5 days, converted to CPCB AQI with 24 h / 8 h averaging, plus Open-Meteo hourly weather. The saved Nimbora XGBoost trees are evaluated in the Worker on this live feature row for the current IST hour. The models were trained on CPCB station observations; live inputs come from CAMS and weather APIs, so these values are model estimates from live inputs, not official CPCB readings." : "This is the saved snapshot forecast, not a live evaluation."}</span>
             </div>
             <div class="chart-box" style="margin-top:10px"><canvas id="fcModelChart" aria-label="Observed history and XGBoost forecast trajectory chart"></canvas></div>
-            <p class="small muted" style="margin:8px 0 0">Solid: observed hourly ${meta.label} (last 24 hours before origin). Dashed: model predictions at +1, +3, +6, +12 and +24 hours; shaded band: 90% error range. Lines between horizon points are guide lines only.</p>
+            <p class="small muted" style="margin:8px 0 0">Solid: live CAMS ${meta.label} hourly values for the last hours before origin. Dashed: live XGBoost predictions at +1, +3, +6, +12 and +24 hours; shaded band: 90% error range. Lines between horizon points are guide lines only.</p>
             <div class="flex between" style="margin-top:10px;align-items:center">
               <h3>Forecast table</h3>
               <button class="btn small" type="button" id="fcDownload">⬇ Download forecast CSV</button>
             </div>
             ${C.tableHtml(["Horizon", "Forecast time (IST)", `Predicted ${meta.label}`, "Lower (90%)", "Upper (90%)", "Category / unit"], rowsForecast, { numeric: [0, 2, 3, 4] })}
-            <details class="accordion" style="margin-top:10px"><summary>Pollutant and weather context at the origin (observed inputs)</summary>
+            <details class="accordion" style="margin-top:10px"><summary>Pollutant and weather context at the origin (live inputs)</summary>
               ${C.tableHtml(["Variable", "Value at origin"], ctxLabels.map(([k, label]) => [C.esc(label), C.num(inputs[k], 2)]), { numeric: [1], hidden: true })}
-              <p class="tiny muted" style="margin:6px 0 0">Missing inputs are shown as "–". Weather context is shown for information and is not a causal attribution.</p>
+              <p class="tiny muted" style="margin:6px 0 0">Live CAMS pollutant values and Open-Meteo weather at the origin hour. Missing inputs are shown as "–". Weather context is shown for information and is not a causal attribution.</p>
             </details>
           </div>
         </section>
@@ -131,12 +131,17 @@ export async function render(root, ctx) {
       // ---- model trajectory chart ----------------------------------------------
       const valueFor = (h, col) => (col === "pred" ? h?.[0] : col === "lo" ? h?.[1] : h?.[2]);
       const obsStart = originHours - 24;
-      const histTs = hist.hourly.ts, histVal = hist.hourly[state.target];
       const obsLabels = [], obsValues = [];
-      for (let i = 0; i < histTs.length; i++) {
-        if (histTs[i] > originHours || histTs[i] < obsStart) continue;
-        obsLabels.push(C.hoursToIso(histTs[i]));
-        obsValues.push(histVal[i]);
+      const liveHist = isLive && air && Array.isArray(air.history) ? air.history.filter(r => Number.isFinite(Number(r[state.target]))).slice(-25) : [];
+      if (liveHist.length) {
+        for (const r of liveHist) { obsLabels.push(r.time); obsValues.push(Number(r[state.target])); }
+      } else if (!isLive) {
+        const histTs = hist.hourly.ts, histVal = hist.hourly[state.target];
+        for (let i = 0; i < histTs.length; i++) {
+          if (histTs[i] > originHours || histTs[i] < obsStart) continue;
+          obsLabels.push(C.hoursToIso(histTs[i]));
+          obsValues.push(histVal[i]);
+        }
       }
       // thin observed points so labels stay readable on long windows
       const observedIdx = obsLabels.map((_, i) => i).filter(i => i % 2 === 0 || i === obsLabels.length - 1);
@@ -156,7 +161,7 @@ export async function render(root, ctx) {
           datasets: [
             { label: "90% error range upper", data: hiSeries, borderColor: "transparent", backgroundColor: "transparent", pointRadius: 0, fill: false, spanGaps: false },
             { label: "90% error range", data: loSeries, borderColor: "transparent", backgroundColor: bandColor, pointRadius: 0, fill: "-1", spanGaps: false },
-            lineDataset("Observed (measured)", obsSeries, "#60a5fa", { tension: 0.2, pointRadius: 1.5, spanGaps: false }),
+            lineDataset(isLive ? `Live CAMS ${state.target === "aqi" ? "AQI" : "PM2.5"} (last 24 h)` : "Observed (measured)", obsSeries, "#60a5fa", { tension: 0.2, pointRadius: 1.5, spanGaps: false }),
             lineDataset("Forecast (predicted)", fcSeries, colorLine, { dash: [6, 4], pointRadius: 4, tension: 0, spanGaps: false }),
           ],
         },
@@ -193,7 +198,7 @@ export async function render(root, ctx) {
       });
 
       // ---- Safer-Time Planner ---------------------------------------------------
-      renderPlanner(body.querySelector("#plannerCard"), ctx, station, fcAqi, hist);
+      renderPlanner(body.querySelector("#plannerCard"), ctx, station, fcAqi, hist, env);
 
       // bindings
       body.querySelector("#fcTarget").addEventListener("change", e => { state.target = e.target.value; load(); });
@@ -220,7 +225,8 @@ function interp(knownX, knownY, x) {
   return knownY[knownY.length - 1];
 }
 
-function renderPlanner(el, ctx, station, fcAqi, hist) {
+function renderPlanner(el, ctx, station, fcAqi, hist, env) {
+  const isLiveFc = fcAqi.mode === "live";
   const origin = fcAqi.origin;
   const originHours = C.isoToHours(origin);
   const hs = C.HORIZONS;
@@ -236,7 +242,7 @@ function renderPlanner(el, ctx, station, fcAqi, hist) {
   }
   const planner = () => {
     const winH = state.windowH, maxWidth = state.maxWidth;
-    const staleHours = Math.max(0, C.hoursBetween(ctx.manifest.snapshot_time, origin));
+    const staleHours = isLiveFc ? 0 : Math.max(0, C.hoursBetween(ctx.manifest.snapshot_time, origin));
     const finiteCount = hs.filter(h => Number.isFinite(Number(fcAqi.horizons_data[String(h)]?.[0]))).length;
     const coverage = finiteCount / hs.length;
     const reasons = [];
@@ -272,7 +278,7 @@ function renderPlanner(el, ctx, station, fcAqi, hist) {
       </div>
       <div class="grid cols-4" style="margin-bottom:10px">
         <article class="card kpi pad-sm"><span class="k-label">Forecast origin (input data)</span><span class="k-value" style="font-size:1.05rem">${C.esc(C.fmtDateTime(origin))}</span><span class="k-sub">IST</span></article>
-        <article class="card kpi pad-sm"><span class="k-label">Input freshness</span><span class="k-value" style="font-size:1.15rem">${C.esc(ctx.manifest.snapshot_time && C.freshnessOf(origin, ctx.manifest.snapshot_time))}</span><span class="k-sub">${res.staleHours.toFixed(1)} h older than dataset clock</span></article>
+        <article class="card kpi pad-sm"><span class="k-label">Input freshness</span><span class="k-value" style="font-size:1.15rem">${isLiveFc ? "live" : C.esc(ctx.manifest.snapshot_time && C.freshnessOf(origin, ctx.manifest.snapshot_time))}</span><span class="k-sub">${isLiveFc ? "Live inputs for the current IST hour" : res.staleHours.toFixed(1) + " h older than dataset clock"}</span></article>
         <article class="card kpi pad-sm"><span class="k-label">Forecast coverage</span><span class="k-value">${Math.round(res.coverage * 100)}%</span><span class="k-sub">of 5 horizons</span></article>
         <article class="card kpi pad-sm"><span class="k-label">Planning window</span><span class="k-value" style="font-size:1.05rem">Next 24 h</span><span class="k-sub">from forecast origin</span></article>
       </div>
@@ -284,7 +290,7 @@ function renderPlanner(el, ctx, station, fcAqi, hist) {
           <article class="card kpi pad-sm"><span class="k-label">Predicted 24 h peak</span><span class="k-value">${C.num(res.peakRow.pred, 0)}</span><span class="k-sub">at ${C.esc(C.fmtHour(res.peakRow.ts))} IST</span></article>
         </div>`}
       <div class="chart-box"><canvas id="plChart" aria-label="Safer-time planner forecast chart"></canvas></div>
-      <p class="small muted" style="margin:8px 0 10px">Observed AQI (last 48 hours before origin), hourly forecast interpolated between saved model horizons (1, 3, 6, 12, 24 h) and the 90% error range from 2025 validation errors. Intermediate hours are linear interpolations used only for ranking windows.</p>
+      <p class="small muted" style="margin:8px 0 10px">${fcAqi.mode === "live" ? "Live CAMS AQI for recent hours" : "Observed AQI (last 48 hours before origin)"}, hourly forecast interpolated between the saved model horizons (1, 3, 6, 12, 24 h) evaluated live, and the 90% error range from 2025 validation errors. Intermediate hours are linear interpolations used only for ranking windows.</p>
       <div class="flex between" style="align-items:center"><h3>Ranked forecast windows</h3><button class="btn small" type="button" id="plDownload">⬇ Download window ranking CSV</button></div>
       ${C.tableHtml(["Rank", "Start (IST)", "End (IST)", "Predicted AQI", "90% lower", "90% upper", "Interval width", "Category"], res.rows.slice(0, 12).map((w, i) => [
         res.reasons.length === 0 && i === 0 ? "<strong>1 · best</strong>" : String(i + 1),
@@ -298,9 +304,13 @@ function renderPlanner(el, ctx, station, fcAqi, hist) {
     registerPlugins();
     const obsStart = originHours - 48;
     const obs = [];
-    for (let i = 0; i < hist.hourly.ts.length; i++) {
-      const t = hist.hourly.ts[i];
-      if (t <= originHours && t >= obsStart) obs.push({ ts: C.hoursToIso(t), aqi: hist.hourly.aqi[i] });
+    if (fcAqi.mode === "live" && env?.airQuality?.history?.length) {
+      for (const r of env.airQuality.history.filter(x => Number.isFinite(Number(x.aqi))).slice(-48)) obs.push({ ts: r.time, aqi: r.aqi });
+    } else {
+      for (let i = 0; i < hist.hourly.ts.length; i++) {
+        const t = hist.hourly.ts[i];
+        if (t <= originHours && t >= obsStart) obs.push({ ts: C.hoursToIso(t), aqi: hist.hourly.aqi[i] });
+      }
     }
     const step = Math.max(1, Math.ceil(obs.length / 24));
     const obsThin = obs.filter((_, i) => i % step === 0 || i === obs.length - 1);
@@ -317,7 +327,7 @@ function renderPlanner(el, ctx, station, fcAqi, hist) {
         datasets: [
           { label: "90% error range upper", data: hiData, borderColor: "transparent", backgroundColor: "transparent", pointRadius: 0, fill: false, spanGaps: false },
           { label: "90% error range", data: loData, borderColor: "transparent", backgroundColor: "rgba(42,111,151,0.18)", pointRadius: 0, fill: "-1", spanGaps: false },
-          lineDataset("Observed AQI (measured)", obsData, "#60a5fa", { tension: 0.2, pointRadius: 1.5 }),
+          lineDataset(fcAqi.mode === "live" ? "Live CAMS AQI" : "Observed AQI (measured)", obsData, "#60a5fa", { tension: 0.2, pointRadius: 1.5 }),
           lineDataset("Forecast AQI (interpolated)", predData, "#f59e0b", { dash: [6, 4], pointRadius: 2, tension: 0 }),
         ],
       },

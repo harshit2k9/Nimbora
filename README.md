@@ -7,7 +7,7 @@
 | **Weatheroni** | Weather intelligence | Open-Meteo live weather, geocoding and forecasts |
 | **Nimbora** | Air-quality and environmental intelligence | Live CAMS air quality via Open-Meteo, CPCB research data, saved XGBoost models, Gaussian anomaly detection |
 
-AtmoSyn runs as a **Cloudflare Worker with a static single-page application** (`src/index.js` + `public/`). Every visitor gets live weather and live air-quality data from API calls at request time. Research forecasts come from the **existing saved Nimbora models** (batch inference at build time), not from placeholder formulas.
+AtmoSyn runs as a **Cloudflare Worker with a static single-page application** (`src/index.js` + `public/`). Every visitor gets live weather, live air-quality data and live XGBoost forecasts from API calls at request time. The **existing saved Nimbora models** run inside the Worker on live Open-Meteo inputs (inference at request time), not on placeholder formulas. Batch snapshot forecasts remain for research comparison and model validation.
 
 > Independent research and demonstration project by **Harshit Kumar**. Live values are modelled estimates, not official CPCB monitor readings. Forecasts are statistical estimates and must not be the only basis for health or policy decisions.
 
@@ -31,8 +31,8 @@ A location bar (city search, nearest station, station select, browser geolocatio
 Every card and table marks its data kind:
 
 - **Live** — fetched from Open-Meteo at request time (weather, CAMS air quality, geocoding).
-- **Snapshot (observed)** — last saved CPCB state, 30 November 2026, 23:00 IST.
-- **Model forecast** — output of saved Nimbora XGBoost models from the snapshot feature row.
+- **Live model forecast** — saved Nimbora XGBoost trees evaluated in the Worker at request time on live Open-Meteo CAMS air quality (converted to CPCB AQI) and weather inputs for the past 5 days, from the current IST hour.
+- **Snapshot (observed)** — last saved CPCB state, 30 November 2026, 23:00 IST (used for maps, station history, anomalies and model research).
 - **Derived / full dataset** — aggregates, baselines, anomaly tables and evaluation metrics built by the Python pipeline.
 
 If a live API is unavailable, AtmoSyn shows an error and **never** replaces it with guessed numbers.
@@ -40,11 +40,14 @@ If a live API is unavailable, AtmoSyn shows an error and **never** replaces it w
 ## Repository layout
 
 ```
-src/index.js             Cloudflare Worker API (Weatheroni + Nimbora data + static asset server)
+src/index.js             Cloudflare Worker API (Weatheroni + Nimbora live data and live inference)
+src/live_model.js        Live feature builder + compact XGBoost tree evaluator
 public/                  AtmoSyn SPA (HTML, CSS, JS pages, vendored Chart.js and Leaflet)
-public/data/             Generated web data snapshot (18 MB) used by the Worker API
-scripts/export_atmosyn_data.py   Batch inference and web data export
-scripts/check_api.mjs    30 API integration checks
+public/data/             Generated web data snapshot (19 MB) + live model binaries (9.5 MB)
+scripts/export_atmosyn_data.py   Snapshot batch inference and web data export
+scripts/export_live_models.py    Export saved XGBoost trees to compact ASM1 binaries
+scripts/make_live_feature_fixture.py  Feature-engineering parity fixture
+scripts/check_api.mjs    37 API integration checks
 tests/node/              Worker unit tests
 tests/                   Python pipeline tests
 src/nimbora/             Python research package (data, features, models, app assets)
@@ -78,10 +81,11 @@ PYTHONPATH=src pytest -q
 Regenerate `public/data/` after the Python pipeline or model artefacts change:
 
 ```bash
-python scripts/export_atmosyn_data.py
+python scripts/export_atmosyn_data.py     # snapshot data, history, anomalies, metrics
+python scripts/export_live_models.py      # live inference binaries + validation fixture
 ```
 
-This runs the saved XGBoost models, writes the web data files and validates exported forecasts against the original Nimbora implementation (`reports/atmosyn_model_validation.json`, max difference < 0.005 AQI/PM2.5).
+The snapshot export validates forecasts against the original Nimbora implementation (`reports/atmosyn_model_validation.json`, max difference < 0.005 AQI/PM2.5). The live model export validates both the tree evaluator and the feature builder against the original Python code (`tests/node/live_model.test.mjs`).
 
 ## Deployment
 
@@ -115,7 +119,7 @@ The original Streamlit Nimbora app in `app/` and `deploy/` is kept unchanged and
 
 ## Known limitations
 
-- **Model forecasts are a snapshot**: they start from the latest observed CPCB feature row (30 Nov 2026, 23:00 IST). Live weather and CAMS air quality are live at request time.
+- **Live model forecasts use live CAMS and weather inputs**: the saved XGBoost models were trained on CPCB station observations, but live inputs are Open-Meteo CAMS pollutants converted to CPCB AQI and Open-Meteo weather (the best free live inputs). Live values are model estimates from live inputs, not official CPCB readings. Responses are edge-cached for up to 15 minutes. The batch snapshot forecast stays available at `/api/forecast/snapshot` for research comparison.
 - **No SHAP implementation exists in the original Nimbora code.** AtmoSyn preserves the real explanation method: built-in XGBoost gain importance. No SHAP values are generated or shown as SHAP.
 - **History scope**: the web data keeps full 2023–2026 daily history per station and 14 days of hourly detail; full-period hourly patterns, distributions, correlations and baselines are precomputed.
 - **Station coverage**: 350 CPCB stations, 335 with coordinates. Live weather/air at a station without coordinates shows a clear error instead of invented values.

@@ -8,6 +8,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "data": "python scripts/export_atmosyn_data.py",
+    "data:live": "python scripts/export_live_models.py",
     "test": "node --check src/index.js && node --test tests/node/*.test.mjs",
     "test:api": "node scripts/check_api.mjs"
   },

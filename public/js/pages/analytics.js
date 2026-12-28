@@ -157,8 +157,8 @@ export async function render(root, ctx) {
 
         ${fcAqi.horizons_data ? `<section class="section">
           <div class="card">
-            <div class="card-title"><h3>XGBoost model forecast alongside expected weather (Nimbora)</h3><span class="badge forecast">MODEL FORECAST</span></div>
-            <p class="small muted" style="margin:0 0 8px">Model predictions at +1, +3, +6, +12 and +24 hours from the latest observed inputs (${C.esc(C.fmtDateTime(fcAqi.origin))} IST), with a 90% error range from 2025 validation errors. Weather at the origin: temperature ${C.num(fcAqi.inputs?.at, 1)} °C, humidity ${C.num(fcAqi.inputs?.rh, 0)}%, wind ${C.num(fcAqi.inputs?.ws, 1)} m/s, rainfall ${C.num(fcAqi.inputs?.rf, 1)} mm. These are separate predictions from the live CAMS forecast above.</p>
+            <div class="card-title"><h3>Live XGBoost forecast with weather at origin</h3><span class="badge live">XGBOOST · LIVE INFERENCE</span></div>
+            <p class="small muted" style="margin:0 0 8px">Model predictions at +1, +3, +6, +12 and +24 hours from live Open-Meteo inputs at ${C.esc(C.fmtDateTime(fcAqi.origin))} IST, evaluated by the saved Nimbora XGBoost trees in the Worker, with a 90% error range from 2025 validation errors. Weather at the origin: temperature ${C.num(fcAqi.inputs?.at, 1)} °C, humidity ${C.num(fcAqi.inputs?.rh, 0)}%, wind ${C.num(fcAqi.inputs?.ws, 1)} m/s, rainfall ${C.num(fcAqi.inputs?.rf, 1)} mm. These are separate predictions from the live CAMS forecast above.</p>
             ${C.tableHtml(["Horizon", "Forecast time (IST)", "Predicted AQI", "90% range", "Category"], C.HORIZONS.map(h => {
               const v = fcAqi.horizons_data[String(h)];
               return [`+${h} h`, C.esc(C.fmtDateTime(C.hoursToIso(C.isoToHours(fcAqi.origin) + h))), C.num(v?.[0], 1), `${C.num(v?.[1], 0)}–${C.num(v?.[2], 0)}`, C.categoryPill(C.aqiCategory(v?.[0]))];

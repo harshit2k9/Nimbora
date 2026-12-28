@@ -9,7 +9,7 @@
 | Live air quality | Open-Meteo air-quality API (`air-quality-api.open-meteo.com`, CAMS atmospheric model) | Live API, modelled | Pollutant concentrations converted to CPCB AQI by the Worker. Not official CPCB monitor readings. |
 | Station directory and coordinates | Vonter/india-cpcb-aqi mirror of CPCB; coordinates from xKDR Forum India Air Quality Database | Snapshot | 350 stations; 335 with coordinates. |
 | Station hourly observations / AQI / PM2.5 / pollutants / weather features | Nimbora processed CPCB panel (1 Jan 2023 – 30 Nov 2026, IST) | Snapshot / full dataset | Official hourly CPCB AQI as published, never recomputed. |
-| Forecasts | Saved Nimbora XGBoost models, batch inference | Model forecast | Origin: latest observed feature row, 30 Nov 2026 23:00 IST. |
+| Live forecasts | Saved Nimbora XGBoost models evaluated in the Worker + live Open-Meteo CAMS hourly pollutants and weather (past 5 days) | Live model forecast | Origin: current IST hour. `/api/forecast/snapshot` keeps the batch snapshot forecast (origin 30 Nov 2026 23:00 IST) for research comparison. |
 | Anomalies, episodes, high-pollution windows | Saved Nimbora Gaussian anomaly model and pipeline | Derived / full dataset | Thresholds from 2025 calibration. |
 | Evaluation metrics | Nimbora reports (`metrics.json`) | Derived | 2026 test period, geographic holdouts, ablation, robustness. |
 
@@ -53,7 +53,7 @@ This logic is covered by unit tests (`tests/node/worker.test.mjs`) and checked a
 Weather variables: temperature and apparent temperature (°C, display toggle °F), relative humidity (%), wind speed and gusts (km/h), wind direction (degrees), pressure MSL (hPa), cloud cover (%), precipitation (mm), rain probability (%), UV index (unitless), visibility (m in API, km in UI), sunrise/sunset (local time), elevation (m).
 
 ### Data-kind labels
-Every UI card uses one of: `live` (API at request time), `observed snapshot` (last CPCB state), `model_forecast` (saved XGBoost output), `derived` / `full dataset` (aggregates, anomalies, metrics). Freshness is computed relative to the dataset clock (snapshot time) and shown with the time of update.
+Every UI card uses one of: `live` (API at request time), `live_model_forecast` (saved XGBoost models evaluated at request time on live inputs), `observed snapshot` (last CPCB state), `snapshot_model_forecast` (research batch export, not used by the live UI), `derived` / `full dataset` (aggregates, anomalies, metrics). Freshness is computed relative to the dataset clock (snapshot time) and shown with the time of update.
 
 ### History file contract (`public/data/history/<station_id>.json.gz`)
 - `daily`: full 2023–2026 daily archive (AQI, PM2.5 and pollutant/weather means).
@@ -68,6 +68,7 @@ Every UI card uses one of: `live` (API at request time), `observed snapshot` (la
 | File | Contents | Size |
 |---|---|---|
 | `manifest.json` | Build time, snapshot time, schema version, file manifest | small |
+| `live_models/aqi.bin`, `live_models/pm25.bin` | ASM1 compact XGBoost trees for live inference (all 5 horizons, best_iteration trees) | 6.5 MB, 3.0 MB |
 | `stations.json` | 350 station records | small |
 | `latest.json` | Latest observed state per station | small |
 | `forecasts_aqi.json`, `forecasts_pm25.json` | 5-horizon forecasts, 90% bounds, inputs, origin | ~130 KB each |

@@ -3,11 +3,13 @@
  *
  * Engines:
  *  - Weatheroni: live weather, hourly forecast, 7-day outlook and geocoding via Open-Meteo.
- *  - Nimbora: live CPCB AQI from Open-Meteo CAMS pollutants, saved-model XGBoost forecasts,
- *    anomaly events, historical data and evaluation metrics (batch-computed by the Python pipeline).
+ *  - Nimbora: live CPCB AQI from Open-Meteo CAMS pollutants, live XGBoost forecasts
+ *    evaluated at request time (src/live_model.js), anomaly events, historical data and metrics.
  *
  * Data contracts and provenance are documented in docs/atmosyn_architecture.md.
  */
+
+import { buildLiveFeatureRow, currentIstHour, decodeLiveModel, modelFeatureVector, predictLiveModel } from "./live_model.js";
 
 // ---------------------------------------------------------------------------
 // CPCB National AQI (India, 0-500) - ported from src/nimbora/utils/aqi.py
@@ -145,9 +147,11 @@ export function summarizeLiveAir(raw) {
   let nowRow = null;
   for (const r of valid) if (r.time <= curTime) nowRow = r;
   if (!nowRow) nowRow = valid[0];
-  const history = valid.filter(r => r.time <= nowRow.time).slice(-25).map(r => ({ time: r.time, aqi: r.aqi }));
+  const history = valid.filter(r => r.time <= nowRow.time).slice(-25).map(r => ({
+    time: r.time, aqi: r.aqi, pm25: r.raw?.pm25 ?? null,
+  }));
   const forecast = valid.filter(r => r.time > nowRow.time).slice(0, 24).map(r => ({
-    time: r.time, aqi: r.aqi, category: r.category, prominent: r.prominent,
+    time: r.time, aqi: r.aqi, pm25: r.raw?.pm25 ?? null, category: r.category, prominent: r.prominent,
   }));
   const cur = data.current || {};
   const now = {};
@@ -386,6 +390,92 @@ async function gzipAsset(env, path, cacheKey, ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// Live XGBoost inference (saved Nimbora models evaluated at request time)
+// ---------------------------------------------------------------------------
+const liveModelCache = new Map();
+const liveInputCache = new Map();
+const round2 = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 100) / 100);
+
+async function loadLiveModelAsset(env, target) {
+  if (liveModelCache.has(target)) return liveModelCache.get(target);
+  const response = await env.ASSETS.fetch(new Request(new URL(`/data/live_models/${target}.bin`, "https://assets.local")));
+  if (!response.ok) throw new Error(`Live model asset missing for ${target}`);
+  const model = decodeLiveModel(await response.arrayBuffer());
+  liveModelCache.set(target, model);
+  return model;
+}
+
+async function fetchLiveInputs(latitude, longitude) {
+  const lat = Number(latitude), lon = Number(longitude);
+  const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const hit = liveInputCache.get(key);
+  if (hit && Date.now() - hit.ts < 10 * 60 * 1000) return hit.promise;
+  const promise = (async () => {
+    const airUrl = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
+    airUrl.search = new URLSearchParams({
+      latitude: String(lat), longitude: String(lon),
+      hourly: POLLUTANTS.map(p => p.api).join(","),
+      past_days: "5", forecast_days: "1", timezone: "Asia/Kolkata",
+    });
+    const weatherUrl = new URL("https://api.open-meteo.com/v1/forecast");
+    weatherUrl.search = new URLSearchParams({
+      latitude: String(lat), longitude: String(lon),
+      hourly: "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation",
+      past_days: "5", forecast_days: "1", timezone: "Asia/Kolkata", wind_speed_unit: "kmh",
+    });
+    const [air, weather] = await Promise.all([fetchJson(airUrl), fetchJson(weatherUrl)]);
+    if (!air?.hourly || !weather?.hourly) throw new Error("Live hourly inputs are incomplete");
+    return { air, weather };
+  })();
+  liveInputCache.set(key, { ts: Date.now(), promise });
+  try {
+    return await promise;
+  } catch (error) {
+    liveInputCache.delete(key);
+    throw error;
+  }
+}
+
+async function computeLiveForecast(env, station, target) {
+  const { air, weather } = await fetchLiveInputs(station.lat, station.lon);
+  const row = buildLiveFeatureRow({
+    airHourly: air.hourly, weatherHourly: weather.hourly,
+    latitude: Number(station.lat), longitude: Number(station.lon),
+    originTime: currentIstHour(), cpcbSeries: buildCpcbSeries,
+  });
+  const model = await loadLiveModelAsset(env, target);
+  const preds = predictLiveModel(model, modelFeatureVector(model, row.features));
+  const horizons_data = {};
+  for (const hm of model.horizons) {
+    const p = Number(preds[String(hm.h)]);
+    const q = Number(hm.error_q90);
+    let lo = Number.isFinite(q) ? p - q : null;
+    let hi = Number.isFinite(q) ? p + q : null;
+    if (target === "pm25") {
+      if (lo !== null) lo = Math.max(0, lo);
+    } else {
+      if (lo !== null) lo = Math.max(0, Math.min(lo, 500));
+      if (hi !== null) hi = Math.max(0, Math.min(hi, 500));
+    }
+    horizons_data[String(hm.h)] = [round2(p), round2(lo), round2(hi)];
+  }
+  return {
+    station_id: station.id,
+    target,
+    mode: "live",
+    generated_utc: new Date().toISOString(),
+    origin: row.origin.replace("T", " ") + ":00",
+    horizons: model.horizons.map(hm => hm.h),
+    horizons_data,
+    inputs: row.inputs,
+    method: "Saved Nimbora XGBoost temporal models evaluated at request time (live inference in the Cloudflare Worker)",
+    data_kind: "live_model_forecast",
+    inputs_source: "Open-Meteo CAMS hourly pollutants converted to CPCB AQI + Open-Meteo hourly weather, past 5 days up to the current IST hour",
+    model_source: "Nimbora temporal XGBoost models (exp_temporal), best_iteration trees, 90% range from 2025 validation errors",
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Worker entry
 // ---------------------------------------------------------------------------
 export default {
@@ -410,7 +500,7 @@ export default {
       if (url.pathname === "/api/health") {
         return json({
           status: "ok", service: "AtmoSyn API", version: "3.0.0",
-          engines: { weatheroni: "Open-Meteo live weather", nimbora: "CPCB air quality + saved-model XGBoost forecasts" },
+          engines: { weatheroni: "Open-Meteo live weather", nimbora: "CPCB air quality + live XGBoost forecasts" },
           time: new Date().toISOString(),
         });
       }
@@ -556,6 +646,35 @@ export default {
       }
 
       if (url.pathname === "/api/forecast") {
+        // Live forecast: saved XGBoost models evaluated at request time on live Open-Meteo inputs.
+        const stationId = url.searchParams.get("station");
+        const target = (url.searchParams.get("target") || "aqi").toLowerCase();
+        if (!["aqi", "pm25"].includes(target)) return json({ error: "target must be aqi or pm25." }, 400);
+        if (!isValidStationId(stationId)) return json({ error: "Provide a valid station id." }, 400);
+        const stationsData = await loadAssetJson(env, "/data/stations.json");
+        const station = stationsData.stations.find(s => s.id === stationId);
+        if (!station) return json({ error: "Station not found." }, 404);
+        if (station.lat === null || station.lon === null || !Number.isFinite(Number(station.lat)) || !Number.isFinite(Number(station.lon))) {
+          return json({ error: "This station has no coordinates. Live forecast is not available for it. Choose another station." }, 400);
+        }
+        const cache = caches.default;
+        const cacheKey = new Request(new URL(`/api/forecast?live=1&station=${encodeURIComponent(stationId)}&target=${target}`, url.origin));
+        const cached = await cache.match(cacheKey);
+        if (cached) return new Response(cached.body, cached);
+        try {
+          const out = await computeLiveForecast(env, station, target);
+          const output = json(out, 200, { "cache-control": "public, max-age=300, s-maxage=900" });
+          const put = cache.put(cacheKey, output.clone());
+          if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+          return output;
+        } catch (error) {
+          console.error("Live forecast error", stationId, target, error && error.stack || error);
+          return json({ error: "Live forecast is temporarily unavailable. Open-Meteo or the live model could not be reached. No guessed values are shown." }, 502);
+        }
+      }
+
+      if (url.pathname === "/api/forecast/snapshot") {
+        // Research snapshot forecast (batch inference from the 30 Nov 2026 feature row). Not used by the live UI.
         const stationId = url.searchParams.get("station");
         const target = (url.searchParams.get("target") || "aqi").toLowerCase();
         if (!["aqi", "pm25"].includes(target)) return json({ error: "target must be aqi or pm25." }, 400);
@@ -564,11 +683,11 @@ export default {
         const forecast = data.stations[stationId];
         if (!forecast) return json({ error: "No forecast is available for this station." }, 404);
         return json({
-          station_id: stationId, target, generated_utc: data.generated_utc, snapshot: data.snapshot,
+          station_id: stationId, target, mode: "snapshot", generated_utc: data.generated_utc, snapshot: data.snapshot,
           horizons: data.horizons, origin: forecast.origin, horizons_data: forecast.h,
           inputs: forecast.inputs,
           method: "XGBoost temporal model (saved artifacts), batch inference from the latest observed feature row",
-          data_kind: "model_forecast",
+          data_kind: "snapshot_model_forecast",
         }, 200, { "cache-control": "public, max-age=600, s-maxage=1800" });
       }
 

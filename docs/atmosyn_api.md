@@ -42,23 +42,29 @@ Response: `{ "count": 350, "snapshot": "2026-11-30 23:00:00", "stations": [{ "id
 Nearest stations with coordinates, sorted by haversine distance. `limit` is clamped to 1–20 (default 5). Invalid coordinates return 400.
 
 ### `GET /api/forecast?station=<id>&target=aqi|pm25`
-Saved-model XGBoost forecast at 1, 3, 6, 12 and 24 hours. `target` defaults to `aqi`; anything other than `aqi` or `pm25` is 400. Unknown station is 404.
+**Live** forecast: the saved XGBoost temporal models are evaluated in the Worker at request time on live Open-Meteo inputs. `target` defaults to `aqi`; anything other than `aqi` or `pm25` is 400. Unknown station is 404. A station without coordinates returns 400 with a clear message. Upstream or model failure returns 502; no guessed values are returned. Edge cache 5–10 minutes.
 
 Response:
 ```json
 {
   "station_id": "site_5469",
   "target": "aqi",
+  "mode": "live",
   "generated_utc": "...",
-  "snapshot": "2026-11-30 23:00:00",
+  "origin": "2026-12-28 10:00:00",
   "horizons": [1, 3, 6, 12, 24],
-  "origin": "...",
-  "horizons_data": [ { "h": 1, "time": "...", "pred": 237.5, "lower": 233.0, "upper": 241.0, "category": "Poor" } ],
-  "inputs": { "...": "feature values used for batch inference" },
-  "method": "XGBoost temporal model (saved artifacts), batch inference from the latest observed feature row",
-  "data_kind": "model_forecast"
+  "horizons_data": { "1": [175.6, 171.59, 179.61], "3": [174.07, 164.37, 183.77], "6": [169.58, 152.5, 186.66], "12": [164.61, 136.14, 193.09], "24": [170.3, 123.66, 216.93] },
+  "inputs": { "ts": "2026-12-28 10:00:00", "aqi_last_obs": 178.7, "pm25": 76.4, "at": 22.4, "rh": 78, "ws": 1.17, "wd": 54, "rf": 0 },
+  "method": "Saved Nimbora XGBoost temporal models evaluated at request time (live inference in the Cloudflare Worker)",
+  "data_kind": "live_model_forecast",
+  "inputs_source": "Open-Meteo CAMS hourly pollutants converted to CPCB AQI + Open-Meteo hourly weather, past 5 days up to the current IST hour",
+  "model_source": "Nimbora temporal XGBoost models (exp_temporal), best_iteration trees, 90% range from 2025 validation errors"
 }
 ```
+`horizons_data[h]` is `[predicted, lower_90, upper_90]`. `origin` is the current IST hour (or the latest valid hour in the live inputs). `inputs.aqi_last_obs` is the live input AQI derived from CAMS pollutants, not an official CPCB reading.
+
+### `GET /api/forecast/snapshot?station=<id>&target=aqi|pm25`
+Research snapshot forecast (batch inference from the 30 Nov 2026 feature row). Same shape as above with `"mode": "snapshot"` and `"data_kind": "snapshot_model_forecast"`. Used for validation/comparison, not by the live UI.
 
 ### `GET /api/history?station=<id>`
 Per-station historical archive as plain JSON (the gzip asset is decompressed in the Worker). Invalid station id is 400. Contents: `daily` history 2023–2026, `hourly` detail for the last 14 days of the snapshot, full-period hourly patterns, distributions, correlations and baseline summaries.
@@ -77,7 +83,7 @@ Aggregated high-pollution windows for the heatmap.
 
 ## Limits and headers
 - Best-effort rate limit: 120 requests per minute per client IP per Worker isolate; 429 includes `retry-after`.
-- Live endpoints use Cloudflare edge cache (`caches.default`) keyed by normalized location; `cache-control` values: locations 30–60 min, weather/environment 5–10 min, major cities 10–15 min, stations 10–30 min.
+- Live endpoints use Cloudflare edge cache (`caches.default`) keyed by normalized location; `cache-control` values: locations 30–60 min, weather/environment 5–10 min, live forecast 5–10 min (`s-maxage=900`), major cities 10–15 min, stations 10–30 min. Live forecast raw upstream inputs are also reused inside a Worker isolate for 10 minutes.
 - The Worker never returns placeholder values when an upstream source fails.
 
 ## Examples
