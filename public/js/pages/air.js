@@ -14,7 +14,7 @@ export async function render(root, ctx) {
       <div>
         <p class="eyebrow">Nimbora engine · air-quality intelligence</p>
         <h1>Air Quality Intelligence</h1>
-        <p class="subtitle">Current AQI from CPCB monitors where fresh station readings are available, with clearly labelled CAMS fallback estimates, at <strong>${C.esc(ctx.liveLabel())}</strong>. The 24-hour outlook is modelled, the Plan My Day cleaner-time finder, the national city map and the Station Explorer for 350 CPCB monitoring stations.</p>
+        <p class="subtitle">Current AQI prefers fresh CPCB monitor readings at <strong>${C.esc(ctx.liveLabel())}</strong>, with clearly labelled CAMS estimates as a fallback. Explore the 24-hour model forecast, Plan My Day, national city map and 350-station historical explorer.</p>
       </div>
       <div class="flex">
         <button class="btn small" type="button" id="airRefresh">Refresh live data</button>
@@ -82,7 +82,7 @@ export async function render(root, ctx) {
 
         <section class="section grid sidebar">
           <div class="card">
-            <div class="card-title"><h3>Live AQI · last 24 h and next 24 h</h3><span class="badge forecast">CAMS FORECAST</span></div>
+            <div class="card-title"><h3>Live AQI context · CAMS history and forecast</h3><span class="badge forecast">CAMS FORECAST</span></div>
             <div class="chart-box"><canvas id="airChart" aria-label="Live air quality chart"></canvas></div>
             <p class="small caption muted" style="margin:8px 0 0">${C.esc(weatherLine)}</p>
           </div>
