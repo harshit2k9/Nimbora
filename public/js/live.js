@@ -88,17 +88,20 @@ export function airHeroHtml(env, { compact = false } = {}) {
   }
   const color = C.AQI_COLORS[air.category] || C.AQI_COLORS.Unavailable;
   const fg = ["Good", "Satisfactory", "Moderate"].includes(air.category) ? "#0f172a" : "#ffffff";
+  const measured = air.data_kind === "cpcb_observed";
+  const sourceLabel = measured ? "CPCB monitor · measured" : "CAMS model · estimated";
+  const stationLabel = air.observation_station?.name ? ` · ${air.observation_station.name}` : "";
   const big = compact ? "2.6rem" : "3.6rem";
   return `
     <div class="hero-block">
-      <div class="label">Air quality · live CAMS</div>
+      <div class="label">Air quality · ${sourceLabel}</div>
       <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
         <div class="big-number" style="font-size:${big}">${C.num(air.aqi, 0)}</div>
         <span class="pill-cat" style="background:${color};color:${fg}">${C.esc(air.category)}</span>
       </div>
-      <div class="meta">CPCB AQI · prominent pollutant: ${C.esc((air.prominent || "n/a").toUpperCase())}</div>
+      <div class="meta">${measured ? "Measured CPCB AQI" : "CAMS-derived AQI"} · prominent pollutant: ${C.esc((air.prominent || "n/a").toUpperCase())}</div>
       <div class="meta" style="margin-top:4px;color:#e2e8f0">${C.esc(C.AQI_ADVICE[air.category] || "")}</div>
-      <div class="meta" style="margin-top:8px;font-size:0.78rem">Updated ${C.esc(C.fmtDateTime(air.updated))} IST · modelled at this location</div>
+      <div class="meta" style="margin-top:8px;font-size:0.78rem">Updated ${C.esc(C.fmtDateTime(air.updated))} IST${measured ? C.esc(stationLabel) : " · modelled at this location"}</div>
     </div>`;
 }
 
