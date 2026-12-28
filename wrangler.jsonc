@@ -8,7 +8,7 @@
   "d1_databases": [{
     "binding": "ATMOSYN_DB",
     "database_name": "atmosyn-live",
-    "database_id": "00000000-0000-0000-0000-000000000000",
+    "database_id": "ed48eee4-ebcc-4f38-a69e-f66a67778b78",
     "migrations_dir": "migrations"
   }],
   "assets": {
