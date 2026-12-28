@@ -52,7 +52,14 @@ export async function render(root, ctx) {
             '<div class="table-scroll" style="max-height:620px">' + C.tableHtml(["Station", "City", "State", "AQI", "Category", "Observed at", "Status"], rows, { numeric: [3] , empty: "No stations match these filters." }) + '</div>' +
             '<p class="tiny muted" style="margin-top:10px">A delayed or missing CPCB reading is not replaced here with a CAMS estimate. Select a station to open its weather, forecast and historical analysis.</p>' +
           '</section>';
-        body.querySelector("#stationSearch")?.addEventListener("input", e => { state.query = e.target.value; draw(); });
+        body.querySelector("#stationSearch")?.addEventListener("input", e => {
+          state.query = e.target.value;
+          const cursor = e.target.selectionStart;
+          draw();
+          const next = body.querySelector("#stationSearch");
+          next?.focus();
+          if (next && cursor !== null) next.setSelectionRange(cursor, cursor);
+        });
         body.querySelector("#stationState")?.addEventListener("change", e => { state.state = e.target.value; draw(); });
         body.querySelector("#stationStatus")?.addEventListener("change", e => { state.status = e.target.value; draw(); });
         body.querySelectorAll("[data-station]").forEach(button => button.addEventListener("click", () => ctx.setStation(button.dataset.station)));
