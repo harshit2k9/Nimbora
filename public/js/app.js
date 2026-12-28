@@ -11,12 +11,14 @@ import * as forecast from "./pages/forecast.js";
 import * as anomalies from "./pages/anomalies.js";
 import * as explain from "./pages/explain.js";
 import * as history from "./pages/history.js";
+import * as stations from "./pages/stations.js";
+import * as sources from "./pages/sources.js";
 
-const PAGES = { overview, weather, air, analytics, forecast, anomalies, explain, history };
+const PAGES = { overview, weather, air, analytics, forecast, anomalies, explain, history, stations, sources };
 const PAGE_TITLES = {
   overview: "Overview", weather: "Weather Intelligence", air: "Air Quality Intelligence",
   analytics: "Environmental Analytics", forecast: "Forecasting", anomalies: "Anomaly Detection",
-  explain: "Explainable AI", history: "Historical Data",
+  explain: "Explainable AI", history: "Historical Data", stations: "Station Network", sources: "Data Sources & Methodology",
 };
 
 const state = {
@@ -133,8 +135,8 @@ function updateTopbar() {
   if (dataBadge) {
     const snapshot = state.manifest?.snapshot_time;
     dataBadge.className = "badge live";
-    dataBadge.textContent = "Live APIs · live model forecasts";
-    dataBadge.title = `Weather, CAMS air quality and XGBoost forecasts are fetched/evaluated live. Historical CPCB station records and anomaly analytics remain based on the research snapshot${snapshot ? " from " + C.fmtDateTime(snapshot) + " IST" : ""}.`;
+    dataBadge.textContent = "Live weather · CPCB observations · forecasts";
+    dataBadge.title = `Weather and CPCB monitor observations are fetched live; CAMS estimates are a labelled fallback and forecast input. XGBoost forecasts are evaluated live. Historical CPCB station records and anomaly analytics remain based on the research snapshot${snapshot ? " from " + C.fmtDateTime(snapshot) + " IST" : ""}.`;
   }
 }
 
